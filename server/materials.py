@@ -45,9 +45,34 @@ def load(c, taxonomy: str = "v2") -> E.Materials:
     tax = c.execute("SELECT domains FROM sm.taxonomies WHERE version = %s", (taxonomy,)).fetchone()
     if not tax:
         raise RuntimeError(f"가사 분류 체계 {taxonomy} 가 DB에 없습니다.")
+    src = setlist_source(c)
     secs = [(show, [s for s in sids if s in idset]) for show, sids in c.execute(
-        "SELECT show_no, song_ids FROM sm.setlist_sections ORDER BY show_no, section_no")]
+        "SELECT show_no, song_ids FROM sm.setlist_sections WHERE source = %s ORDER BY show_no, section_no", (src,))]
     fg = [[s for s in sids if s in idset] for (sids,) in c.execute(
         "SELECT song_ids FROM sm.fan_groups WHERE active ORDER BY id")]
-    return E.Materials(ids=ids, sound=sound, lyrics=lyr, lines=lines, taxonomy=tax[0], sections=secs,
+    m = E.Materials(ids=ids, sound=sound, lyrics=lyr, lines=lines, taxonomy=tax[0], sections=secs,
                        fan_groups=fg, info=info)
+    m.setlist_source = src
+    return m
+
+
+def _cur(c):
+    """연결이든 커서든 tuple_row 커서로"""
+    return c if isinstance(c, psycopg.Cursor) and c.row_factory is tuple_row else c.connection.cursor(row_factory=tuple_row) \
+        if isinstance(c, psycopg.Cursor) else c.cursor(row_factory=tuple_row)
+
+
+def setlist_source(c) -> str | None:
+    """지금 계산에 쓰는 세트리스트 출처. 정해 둔 값이 없으면 처음 넣은 출처(엑셀)."""
+    c = _cur(c)
+    r = c.execute("SELECT value #>> '{}' FROM sm.app_state WHERE key = 'setlist_source'").fetchone()
+    if r:
+        return r[0]
+    return first_setlist_source(c)
+
+
+def first_setlist_source(c) -> str | None:
+    """처음 넣은 세트리스트 출처(엑셀). v1 공개본은 이것으로 계산됐다."""
+    r = _cur(c).execute(
+        "SELECT source FROM sm.setlist_sections GROUP BY source ORDER BY min(imported_at) LIMIT 1").fetchone()
+    return r[0] if r else None

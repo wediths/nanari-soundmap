@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r server/requirements.txt
 COPY server server
 COPY tools tools
 COPY db/schema.sql db/schema.sql
+COPY db/map_shows_initial.json db/map_shows_initial.json
 ENV PYTHONUNBUFFERED=1 NUMBA_CACHE_DIR=/tmp/numba
 EXPOSE 8000
 CMD ["uvicorn", "server.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

@@ -165,3 +165,21 @@ CREATE TABLE IF NOT EXISTS sm.compute_runs (
   started_at  timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz
 );
+
+-- I4 5단계 (ID-23): 셀 공연 목록과 세트리스트 출처
+-- 셀 공연(회차)은 관리자가 고르고, 세트리스트 내용은 음악 DB(sim)에서 읽어 sm.setlist_sections 에 source 'sim' 으로 넣는다.
+-- source 'sim' 의 show_no 는 음악 DB의 schedule_id.
+CREATE TABLE IF NOT EXISTS sm.map_shows (
+  schedule_id integer PRIMARY KEY,
+  note        text NOT NULL DEFAULT '',
+  added_by    text NOT NULL,
+  added_at    timestamptz NOT NULL DEFAULT now()
+);
+
+-- 작은 설정값(지금 쓰는 세트리스트 출처 등)
+CREATE TABLE IF NOT EXISTS sm.app_state (
+  key        text PRIMARY KEY,
+  value      jsonb NOT NULL,
+  updated_by text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

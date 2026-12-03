@@ -1,0 +1,101 @@
+{
+ "note": "엑셀(2026-12-03) 24개 공연의 대표 회차. 처음 셀 공연 목록(ID-23).",
+ "shows": [
+  {
+   "schedule_id": 217,
+   "excel_show_no": 1
+  },
+  {
+   "schedule_id": 221,
+   "excel_show_no": 2
+  },
+  {
+   "schedule_id": 224,
+   "excel_show_no": 4
+  },
+  {
+   "schedule_id": 173,
+   "excel_show_no": 6
+  },
+  {
+   "schedule_id": 245,
+   "excel_show_no": 7
+  },
+  {
+   "schedule_id": 239,
+   "excel_show_no": 8
+  },
+  {
+   "schedule_id": 177,
+   "excel_show_no": 9
+  },
+  {
+   "schedule_id": 265,
+   "excel_show_no": 10
+  },
+  {
+   "schedule_id": 148,
+   "excel_show_no": 11
+  },
+  {
+   "schedule_id": 71,
+   "excel_show_no": 12
+  },
+  {
+   "schedule_id": 3,
+   "excel_show_no": 13
+  },
+  {
+   "schedule_id": 11,
+   "excel_show_no": 14
+  },
+  {
+   "schedule_id": 14,
+   "excel_show_no": 15
+  },
+  {
+   "schedule_id": 59,
+   "excel_show_no": 16
+  },
+  {
+   "schedule_id": 5,
+   "excel_show_no": 17
+  },
+  {
+   "schedule_id": 56,
+   "excel_show_no": 18
+  },
+  {
+   "schedule_id": 75,
+   "excel_show_no": 19
+  },
+  {
+   "schedule_id": 8,
+   "excel_show_no": 20
+  },
+  {
+   "schedule_id": 103,
+   "excel_show_no": 21
+  },
+  {
+   "schedule_id": 100,
+   "excel_show_no": 22
+  },
+  {
+   "schedule_id": 106,
+   "excel_show_no": 23
+  },
+  {
+   "schedule_id": 62,
+   "excel_show_no": 24
+  },
+  {
+   "schedule_id": 68,
+   "excel_show_no": 25
+  },
+  {
+   "schedule_id": 109,
+   "excel_show_no": 26
+  }
+ ]
+}

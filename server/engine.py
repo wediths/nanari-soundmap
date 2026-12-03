@@ -37,6 +37,7 @@ class Materials:
     sections: list[tuple[int, list[int]]]  # (공연 번호, 그 구역에서 함께 불린 곡 id)
     fan_groups: list[list[int]]          # 팬 묶음마다 곡 id
     info: dict[int, dict] | None = None  # id → 소리 정보(lufs 등). 진하기에 씀
+    setlist_source: str | None = None    # 세트리스트 출처(sm.setlist_sections.source)
 
 
 # ── 1. 블록 거리 ─────────────────────────────────────
@@ -273,7 +274,9 @@ def mix_ratios(F0, lab, T=0.1):
             msk = lab == c; msk[i] = False
             if msk.any():
                 A[i, c] = F0[i, msk].mean()
-    own = A[np.arange(N), lab]; A2 = A.copy(); A2[np.arange(N), lab] = np.inf
+    own = A[np.arange(N), lab]
+    own = np.where(np.isnan(own), 0.0, own)   # 혼자인 무리: 제 무리 거리 0(작업판에는 없던 경우)
+    A2 = A.copy(); A2[np.arange(N), lab] = np.inf
     nb = np.nanargmin(A2, 1); gap = A2[np.arange(N), nb] - own
     return nb, np.minimum(0.5, 1 / (1 + np.exp(gap / T))), own
 

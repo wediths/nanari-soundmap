@@ -12,6 +12,9 @@
   GET  /api/admin/fan-groups            팬 묶음
   POST /api/admin/fan-groups            새 팬 묶음     POST /api/admin/fan-groups/{id}  고치기 · 끄기(active)
   POST /api/admin/snapshots/{id}/clusters  무리 이름 · 색만 바꾼 새 판 만들기
+  GET  /api/admin/shows                 셀 공연 목록 + 고를 수 있는 회차(음악 DB) + 세트리스트 출처 (ID-23)
+  POST /api/admin/shows                 셀 공연 더하기  POST /api/admin/shows/{schedule_id}/remove  빼기
+  POST /api/admin/setlists/sync         셀 공연의 세트리스트를 음악 DB에서 다시 읽어 계산 재료로 씀
 """
 from __future__ import annotations
 
@@ -328,3 +331,98 @@ def relabel_clusters(sid: int, body: ClustersIn, a: Actor = Depends(need_actor))
                       (d["version"]["label"], body.note[:500] or f"판 {sid}의 무리 이름 · 색 고침", d["schema"], Jsonb(d),
                        sha256(canon), len(d["songs"]), a.label)).fetchone()
     return {"id": n["id"], "from": sid}
+
+
+# ── 셀 공연 · 세트리스트 (ID-23) ────────────────────────
+# 셀 공연은 관리자가 고르고(sm.map_shows), 세트리스트 내용은 음악 DB에서 읽는다(읽기만).
+# 읽은 결과는 sm.setlist_sections 에 source 'sim' 으로 넣고, 그 뒤 계산은 이 출처를 쓴다.
+# 세트리스트가 바뀌면 좌표 계산 재료가 바뀌므로, 다음 시안은 좌표를 다시 계산해 지금 지도에 맞춰 돌린다.
+
+SIM_SOURCE = "sim"
+
+
+def _need_sim():
+    if not simdb.configured():
+        raise HTTPException(503, "음악 DB 연결 설정이 없습니다(SIM_POSTGRES_*).")
+
+
+@router.get("/shows")
+def shows(a: Actor = Depends(need_actor)):
+    from server.materials import setlist_source
+    with tx() as c:
+        sel = c.execute("SELECT schedule_id, note, added_by, added_at FROM sm.map_shows ORDER BY schedule_id").fetchall()
+        src = setlist_source(c)
+        synced = c.execute("""SELECT count(DISTINCT show_no) AS shows, count(*) AS sections, max(imported_at) AS at
+                              FROM sm.setlist_sections WHERE source = %s""", (SIM_SOURCE,)).fetchone()
+        state = c.execute("SELECT value, updated_by, updated_at FROM sm.app_state WHERE key = 'setlist_sync'").fetchone()
+    sched = []
+    if simdb.configured():
+        try:
+            with simdb.connect() as sc_:
+                sched = simdb.schedules(sc_)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, f"음악 DB를 읽지 못했습니다: {type(e).__name__}")
+    picked = {r["schedule_id"] for r in sel}
+    for r in sched:
+        r["picked"] = r["schedule_id"] in picked
+    info = {r["schedule_id"]: r for r in sched}
+    for r in sel:
+        r["schedule"] = info.get(r["schedule_id"])
+    return {"source": src, "sim_source": SIM_SOURCE, "synced": synced, "last_sync": state, "selected": sel, "schedules": sched}
+
+
+class ShowIn(BaseModel):
+    schedule_id: int
+    note: str = ""
+
+
+@router.post("/shows")
+def add_show(body: ShowIn, a: Actor = Depends(need_actor)):
+    _need_sim()
+    with simdb.connect() as sc_:
+        ok = sc_.execute("SELECT 1 FROM schedule WHERE schedule_id = %s", (body.schedule_id,)).fetchone()
+    if not ok:
+        raise HTTPException(404, "음악 DB에 없는 회차입니다.")
+    with tx() as c:
+        n = c.execute("""INSERT INTO sm.map_shows (schedule_id, note, added_by) VALUES (%s, %s, %s)
+                         ON CONFLICT DO NOTHING""", (body.schedule_id, body.note[:300], a.label)).rowcount
+    return {"added": bool(n), "note": "세트리스트를 다시 읽어야 계산에 들어갑니다." if n else "이미 고른 회차입니다."}
+
+
+@router.post("/shows/{schedule_id}/remove")
+def remove_show(schedule_id: int, a: Actor = Depends(need_actor)):
+    with tx() as c:
+        n = c.execute("DELETE FROM sm.map_shows WHERE schedule_id = %s", (schedule_id,)).rowcount
+    if not n:
+        raise HTTPException(404, "고른 회차가 아닙니다.")
+    return {"removed": True, "note": "세트리스트를 다시 읽어야 계산에서 빠집니다."}
+
+
+@router.post("/setlists/sync")
+def sync_setlists(a: Actor = Depends(need_actor)):
+    """고른 회차의 세트리스트를 음악 DB에서 다시 읽어 바꿔 넣는다. 지도는 바로 바뀌지 않고, 다음 시안 계산부터 쓰인다."""
+    _need_sim()
+    with tx() as c:
+        sel = [r["schedule_id"] for r in c.execute("SELECT schedule_id FROM sm.map_shows ORDER BY schedule_id")]
+        map_ids = [r["song_id"] for r in c.execute("SELECT song_id FROM sm.map_songs")]
+        before = {(r["show_no"], r["section_no"]): r["song_ids"] for r in c.execute(
+            "SELECT show_no, section_no, song_ids FROM sm.setlist_sections WHERE source = %s", (SIM_SOURCE,))}
+    if not sel:
+        raise HTTPException(422, "고른 회차가 없습니다.")
+    with simdb.connect() as sc_:
+        secs, spoiler = simdb.setlist_sections(sc_, sel, map_ids)
+    got = {x["schedule_id"] for x in secs}
+    empty = [s for s in sel if s not in got and s not in spoiler]
+    after = {(x["schedule_id"], x["section_no"]): x["song_ids"] for x in secs}
+    with tx() as c:
+        c.execute("DELETE FROM sm.setlist_sections WHERE source = %s", (SIM_SOURCE,))
+        for x in secs:
+            c.execute("""INSERT INTO sm.setlist_sections (show_no, section_no, song_ids, source) VALUES (%s, %s, %s, %s)""",
+                      (x["schedule_id"], x["section_no"], x["song_ids"], SIM_SOURCE))
+        res = {"shows": len(got), "sections": len(secs), "spoiler_skipped": spoiler, "empty": empty,
+               "changed_sections": sum(1 for k in set(before) | set(after) if before.get(k) != after.get(k))}
+        for k, v in (("setlist_source", SIM_SOURCE), ("setlist_sync", res)):
+            c.execute("""INSERT INTO sm.app_state (key, value, updated_by) VALUES (%s, %s, %s)
+                         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()""",
+                      (k, Jsonb(v), a.label))
+    return res

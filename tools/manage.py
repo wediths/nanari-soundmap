@@ -4,6 +4,7 @@
   docker compose exec soundmap-api python tools/manage.py passwd <아이디>    # 비밀번호 바꾸기
   docker compose exec soundmap-api python tools/manage.py stats               # 판 수 · 공개 중인 판
   docker compose exec soundmap-api python tools/manage.py migrate             # db/schema.sql 다시 적용(새 표만 더함)
+  docker compose exec soundmap-api python tools/manage.py seed-shows          # 처음 셀 공연 목록(엑셀 24개) 넣기. 이미 있으면 그대로
 """
 import base64
 import getpass
@@ -67,6 +68,18 @@ def migrate():
     print("적용했습니다. sm 표:", ", ".join(names))
 
 
+def seed_shows():
+    import json
+    d = json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/../db/map_shows_initial.json", encoding="utf-8"))
+    with conn() as c:
+        n = 0
+        for x in d["shows"]:
+            n += c.execute("""INSERT INTO sm.map_shows (schedule_id, note, added_by) VALUES (%s, %s, 'seed')
+                              ON CONFLICT DO NOTHING""", (x["schedule_id"], f"엑셀 공연 {x['excel_show_no']}")).rowcount
+    print(f"셀 공연 {n}개를 넣었습니다(전체 {len(d['shows'])}개 중 새로 넣은 수).")
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:] or ["help"]
-    {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats, "migrate": migrate}.get(cmd, lambda: print(__doc__))()
+    {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats, "migrate": migrate,
+     "seed-shows": seed_shows}.get(cmd, lambda: print(__doc__))()

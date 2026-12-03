@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -16,7 +17,7 @@ from scipy.optimize import linear_sum_assignment
 
 from . import engine as E
 from . import simdb
-from .materials import load
+from .materials import first_setlist_source, load
 from .snapshot import SCHEMA, check as check_snapshot
 
 LETTERS = "ABCDEFGHIJ"
@@ -77,6 +78,27 @@ def letter_map(lab, ids, base: dict | None):
     return out, keep
 
 
+def layout_input(ids: list[int], F0) -> str:
+    """좌표 계산에 들어가는 것(곡 순서 + 섞은 거리)의 지문. 같으면 좌표를 다시 계산할 까닭이 없다."""
+    h = hashlib.sha256(json.dumps(list(ids)).encode())
+    h.update(np.ascontiguousarray(np.round(np.asarray(F0, dtype=float), 6)).tobytes())
+    return h.hexdigest()[:24]
+
+
+def same_layout_input(c, base: dict | None, ids, st: dict, lin: str, src: str | None) -> tuple[bool, str]:
+    """기준 판 좌표를 그대로 써도 되는지(ID-20, ID-23).
+    - 기준 판에 지문이 있으면: 지문이 같을 때만(설정 · 곡 · 소리 · 가사 · 세트리스트 · 팬 묶음이 모두 같다는 뜻)
+    - 지문이 없는 판(v1 공개본): 설정 · 곡 목록이 같고, 세트리스트가 처음 넣은 출처(엑셀) 그대로일 때만"""
+    if not base:
+        return False, "기준 판 없음"
+    v = base["version"]
+    if v.get("layout_input"):
+        return (v["layout_input"] == lin), "계산 재료 · 설정이 같음"
+    same = ({s["id"] for s in base["songs"]} == set(ids) and canon(v.get("setting") or {}) == canon(st)
+            and src == first_setlist_source(c))
+    return same, "설정 · 곡 목록 · 세트리스트 출처가 같음"
+
+
 def build(c, setting: dict, base: dict | None, run_label: str):
     """돌려줌: (시안 공개본 dict, 차이 요약 dict)"""
     st = setting["data"]
@@ -89,11 +111,11 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     F0, lab, _ = E.fuse(m, BL, st)
 
     bmap = {s["id"]: s for s in base["songs"]} if base else {}
-    same_set = bool(base) and set(bmap) == set(ids)
-    keep_coords = same_set and canon(base["version"].get("setting") or {}) == canon(st)
+    lin = layout_input(ids, F0)
+    keep_coords, why = same_layout_input(c, base, ids, st, lin, m.setlist_source)
     if keep_coords:
         P3 = np.array([bmap[s]["p"] for s in ids]); P2 = np.array([bmap[s]["p2"] for s in ids])
-        layout_note = f"기준 판 좌표 그대로 (설정 · 곡 목록이 같음, ID-20). 기준 판 layout: {base['version'].get('layout')}"
+        layout_note = f"기준 판 좌표 그대로 ({why}, ID-20 · ID-23). 기준 판 layout: {base['version'].get('layout')}"
     else:
         P3, P2 = E.layout(F0)
         layout_note = "UMAP 3D(n_neighbors 12, min_dist 0.35, seed 42, ±9) → 주성분 2축(±9)"
@@ -151,7 +173,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     snap = {"schema": SCHEMA,
             "version": {"label": setting["name"], "created_at": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
                         "source": f"{run_label} · 설정 {setting['id']}", "setting": {k: v for k, v in st.items() if k != "view"},
-                        "layout": layout_note, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
+                        "layout": layout_note, "layout_input": lin, "setlist_source": m.setlist_source, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
             "clusters": clusters, "songs": songs}
     errs = check_snapshot(snap)
     if errs:
@@ -196,7 +218,8 @@ MATERIALS_KEY = """SELECT (SELECT count(*) || '/' || coalesce(max(updated_at)::t
                           (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_sound),
                           (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_lyrics),
                           (SELECT count(*) || '/' || coalesce(max(imported_at)::text, '') FROM sm.setlist_sections),
-                          (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.fan_groups)"""
+                          (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.fan_groups),
+                          (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.app_state)"""
 
 
 def materials_cached(c):
@@ -238,4 +261,5 @@ def preview(c, st: dict, base: dict | None) -> dict:
                         "cluster_changed": sum(1 for s in common if s["cluster"] != B[s["id"]]["cluster"]),
                         "near_same_avg": round(float(np.mean(ov)), 2) if ov else None,
                         "near_mostly_changed": sum(1 for x in ov if x < N_NEAR // 2),
-                        "same_as_base_setting": bool(base) and canon(base["version"].get("setting") or {}) == canon(st)}}
+                        "same_as_base_setting": bool(base) and canon(base["version"].get("setting") or {}) == canon(st),
+                        "coords_kept": same_layout_input(c, base, m.ids, st, layout_input(m.ids, F0), m.setlist_source)[0]}}

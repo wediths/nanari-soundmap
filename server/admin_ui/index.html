@@ -64,7 +64,7 @@ tr.click{cursor:pointer}
 </div>
 <div id="app" class="hidden">
 <header><h1>NANARI SOUND MAP 관리</h1>
-<nav id="tabs"><button data-t="tune">설정 · 계산</button><button data-t="snaps">판</button><button data-t="hl">하이라이트</button><button data-t="fg">팬 묶음</button><button data-t="mat">곡 재료</button></nav>
+<nav id="tabs"><button data-t="tune">설정 · 계산</button><button data-t="snaps">판</button><button data-t="hl">하이라이트</button><button data-t="fg">팬 묶음</button><button data-t="shows">셀 공연</button><button data-t="mat">곡 재료</button></nav>
 <span class="who" id="who"></span><button class="b" id="logout">로그아웃</button></header>
 <main>
 
@@ -121,6 +121,15 @@ tr.click{cursor:pointer}
   <h3>새 팬 묶음</h3><div class="row"><input id="fgName" placeholder="묶음 이름"><input id="fgSongs" placeholder="곡 이름을 쉼표로" style="flex:1" list="songList"><button class="b" id="fgAdd">만들기</button></div><div id="fgMsg"></div></div>
 </section>
 
+<section id="t-shows" class="hidden">
+ <div class="card"><h2>셀 공연</h2><p class="small mut">곡 크기와 공연 블록에 쓰는 공연입니다. 공연(회차)은 여기서 고르고, 세트리스트 내용은 음악 DB에서 읽습니다. 메들리 · 매쉬업으로 부른 곡과 스포일러 금지 중인 회차는 빠집니다.</p>
+  <div id="shSum"></div>
+  <div class="row" style="margin-top:8px"><button class="b" id="shSync">세트리스트 다시 읽기</button><span class="small" id="shMsg"></span></div></div>
+ <div class="card"><h2>고른 회차</h2><div class="list" style="max-height:420px"><table id="shSel" class="small"></table></div></div>
+ <div class="card"><h2>회차 더하기</h2><div class="row"><input id="shQ" placeholder="공연 이름 · 날짜로 찾기" style="flex:1"><label class="small"><input type="checkbox" id="shAll"> 단독 콘서트 · 팬미팅 밖의 회차도</label></div>
+  <div class="list" style="max-height:420px;margin-top:6px"><table id="shList" class="small"></table></div></div>
+</section>
+
 <section id="t-mat" class="hidden">
  <div class="card"><h2>곡 재료 상태</h2><div id="matSum"></div></div>
  <div class="card"><h2>지도 곡 목록</h2><div class="list" style="max-height:600px"><table id="matTable" class="small"></table></div></div>
@@ -165,7 +174,7 @@ const title=id=>(S.songById[id]&&S.songById[id].title)||('곡 '+id);
 const songIdFrom=v=>{const m=String(v).match(/#(\d+)\s*$/);if(m)return +m[1];const s=S.songs.find(x=>x.title===String(v).trim());return s?s.song_id:null};
 
 /* ── 탭 ── */
-const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,mat:loadMat};
+const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,shows:loadShows,mat:loadMat};
 function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));history.replaceState(null,'','#'+t);loaders[t]()}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
@@ -236,7 +245,7 @@ function renderPreview(){
    <span class="mut">무리가 바뀐 곡</span><span>${sm.cluster_changed}</span>
    <span class="mut">비슷한 곡 10개 중 그대로</span><span>평균 ${sm.near_same_avg??'-'}개</span>
    <span class="mut">비슷한 곡 절반 넘게 바뀜</span><span>${sm.near_mostly_changed}곡</span></div>
-   <p class="small ${sm.same_as_base_setting?'ok':'mut'}">${sm.same_as_base_setting?'지금 공개본과 같은 설정입니다. 시안을 만들면 좌표도 그대로입니다.':'설정이 다릅니다. 시안을 만들면 좌표를 새로 계산해 지금 지도에 맞춰 돌립니다(30초 안팎).'}</p>`;
+   <p class="small ${sm.coords_kept?'ok':'mut'}">${sm.coords_kept?'지금 공개본과 같은 설정 · 재료입니다. 시안을 만들면 좌표도 그대로입니다.':(sm.same_as_base_setting?'설정은 같지만 계산 재료(세트리스트 등)가 바뀌었습니다.':'설정이 다릅니다.')+' 시안을 만들면 좌표를 새로 계산해 지금 지도에 맞춰 돌립니다(30초 안팎).'}</p>`;
   $('#clTable').innerHTML='<tr><th>무리</th><th>곡</th><th>이어 받음</th></tr>'+r.clusters.map(c=>`<tr><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.kept??'-'}</td></tr>`).join('');
   const ch=r.songs.filter(s=>L[s.id]&&L[s.id].cluster!==s.cluster);
   $('#changed').innerHTML=ch.length?ch.map(s=>`<div class="click" data-song="${s.id}">${esc(title(s.id))} <span class="mut">${L[s.id].cluster} → ${s.cluster}</span></div>`).join(''):'<span class="mut">없음</span>';
@@ -382,6 +391,33 @@ $('#fgList').onclick=async e=>{const box=e.target.closest('[data-g]');if(!box)re
 $('#fgAdd').onclick=async()=>{const ids=$('#fgSongs').value.split(',').map(songIdFrom).filter(Boolean);
   try{await api('POST','/api/admin/fan-groups',{name:$('#fgName').value.trim(),song_ids:ids});$('#fgName').value=$('#fgSongs').value='';$('#fgMsg').innerHTML='';loadFg()}
   catch(x){$('#fgMsg').innerHTML=`<div class="msg err">${esc(x.message)}</div>`}};
+
+
+/* ── 셀 공연 (ID-23) ── */
+const MAIN_KIND=['단독 콘서트','팬미팅'];
+const shLabel=x=>x?`${esc(x.show_date)} · ${esc(x.series_title)}${x.show_label?' · '+esc(x.show_label):''}`:'<span class="warn">음악 DB에서 찾지 못함</span>';
+async function loadShows(){
+  const r=await api('GET','/api/admin/shows');S.sh=r;
+  const ls=r.last_sync,sy=r.synced;
+  $('#shSum').innerHTML=`<div class="kv"><span class="mut">지금 계산에 쓰는 세트리스트</span><span>${r.source===r.sim_source?'음악 DB에서 읽은 값':'처음 넣은 엑셀 값 ('+esc(r.source||'없음')+')'}</span>
+   <span class="mut">고른 회차</span><span>${r.selected.length}개</span>
+   <span class="mut">마지막으로 읽은 때</span><span>${ls?fmt(ls.updated_at)+' · '+esc(ls.updated_by)+' · 회차 '+ls.value.shows+' · 구역 '+ls.value.sections+(ls.value.spoiler_skipped.length?' · 스포일러 금지로 뺀 회차 '+ls.value.spoiler_skipped.length:'')+(ls.value.empty.length?' · 세트리스트 없는 회차 '+ls.value.empty.length:''):'아직 읽지 않음'}</span></div>`;
+  $('#shSel').innerHTML='<tr><th>회차</th><th>공연</th><th>세트리스트 곡</th><th>메모</th><th></th></tr>'+[...r.selected].sort((a,b)=>String(a.schedule?a.schedule.show_date:'9').localeCompare(String(b.schedule?b.schedule.show_date:'9'))).map(x=>`<tr><td>${x.schedule_id}</td><td>${shLabel(x.schedule)}${x.schedule&&x.schedule.spoiler?' <span class="warn">스포일러 금지 중</span>':''}</td><td>${x.schedule?x.schedule.songs:''}</td><td class="mut">${esc(x.note)}</td><td><button class="x rmS" data-id="${x.schedule_id}">빼기</button></td></tr>`).join('');
+  drawShList();
+}
+function drawShList(){
+  const q=$('#shQ').value.trim().toLowerCase(),all=$('#shAll').checked;
+  const rows=(S.sh.schedules||[]).filter(x=>!x.picked&&(all||MAIN_KIND.includes(x.kind))&&(!q||(x.show_date+' '+x.series_title+' '+(x.show_label||'')).toLowerCase().includes(q))).slice(-300).reverse();
+  $('#shList').innerHTML='<tr><th>회차</th><th>공연</th><th>구분</th><th>세트리스트 곡</th><th></th></tr>'+rows.map(x=>`<tr><td>${x.schedule_id}</td><td>${shLabel(x)}${x.spoiler?' <span class="warn">스포일러 금지 중</span>':''}</td><td class="mut">${esc(x.kind)}</td><td>${x.songs}</td><td><button class="b adS" data-id="${x.schedule_id}">더하기</button></td></tr>`).join('')||'<tr><td class="mut">해당 회차 없음</td></tr>';
+}
+$('#shQ').oninput=drawShList;$('#shAll').onchange=drawShList;
+$('#t-shows').onclick=async e=>{const a=e.target.closest('.adS'),rm=e.target.closest('.rmS');if(!a&&!rm)return;
+  try{const r=a?await api('POST','/api/admin/shows',{schedule_id:+a.dataset.id}):await api('POST','/api/admin/shows/'+rm.dataset.id+'/remove');
+    $('#shMsg').textContent=r.note;$('#shMsg').className='small mut';loadShows()}catch(x){$('#shMsg').textContent=x.message;$('#shMsg').className='small warn'}};
+$('#shSync').onclick=async()=>{const b=$('#shSync');b.disabled=true;$('#shMsg').textContent='읽는 중';$('#shMsg').className='small mut';
+  try{const r=await api('POST','/api/admin/setlists/sync');
+    $('#shMsg').textContent=`읽었습니다. 회차 ${r.shows} · 구역 ${r.sections} · 바뀐 구역 ${r.changed_sections}. 다음 미리보기 · 시안부터 반영됩니다.`;$('#shMsg').className='small ok';loadShows()}
+  catch(x){$('#shMsg').textContent=x.message;$('#shMsg').className='small warn'}finally{b.disabled=false}};
 
 /* ── 곡 재료 ── */
 async function loadMat(){
