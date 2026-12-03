@@ -7,6 +7,7 @@
           POST /api/snapshots              새 판 올리기 (공개되지 않음)
           POST /api/snapshots/{id}/publish 공개 · 되돌리기 (사람 로그인만)
           GET  /api/publish-log            공개 기록
+          /api/admin/...                   재료 · 설정 · 계산 · 하이라이트 · 팬 묶음 (server/admin.py)
 
 규칙 (nanari-sim 과 같음)
 - PUT · DELETE 는 쓰지 않는다. 모든 쓰기는 POST.
@@ -300,3 +301,9 @@ def health():
     with tx() as c:
         c.execute("SELECT 1")
     return {"ok": True}
+
+
+# 관리자 API (I4). app 의 인증 · DB 도구를 쓰므로 맨 끝에서 붙인다.
+from server import admin  # noqa: E402
+
+app.include_router(admin.router)

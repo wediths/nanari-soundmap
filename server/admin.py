@@ -1,0 +1,288 @@
+"""관리자 API (I4). 로그인(세션) 또는 Claude 토큰. 공개 · 되돌리기는 app.py 의 /api/snapshots/{id}/publish (세션만).
+
+  GET  /api/admin/materials             곡 재료 상태(곡마다 빠진 것)
+  GET  /api/admin/settings              설정 목록      GET /api/admin/settings/{id}  설정값
+  POST /api/admin/settings              새 설정 저장(고칠 때도 새 번호로)
+  POST /api/admin/compute               설정으로 계산 시작 → 시안 판 (기준: 지금 공개 중인 판)
+  GET  /api/admin/compute               계산 기록      GET /api/admin/compute/{id}   진행 · 결과 · 차이 요약
+  GET  /api/admin/highlights            하이라이트 목록
+  POST /api/admin/highlights/{song_id}  하이라이트 고치기(고친 기록 남김)
+  GET  /api/admin/fan-groups            팬 묶음
+  POST /api/admin/fan-groups            새 팬 묶음     POST /api/admin/fan-groups/{id}  고치기 · 끄기(active)
+  POST /api/admin/snapshots/{id}/clusters  무리 이름 · 색만 바꾼 새 판 만들기
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import traceback
+
+from fastapi import APIRouter, Depends, HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from server import compute
+from server.app import Actor, need_actor, sha256, tx
+from server.materials import connect, status
+
+router = APIRouter(prefix="/api/admin")
+_run_lock = threading.Lock()
+
+
+# ── 재료 ─────────────────────────────────────────────
+
+@router.get("/materials")
+def materials(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        st = status(c)
+        excl = c.execute("SELECT song_id, note FROM sm.map_songs WHERE NOT included ORDER BY seq").fetchall()
+        n = {k: c.execute(f"SELECT count(*) AS n FROM sm.{k}").fetchone()["n"]
+             for k in ("song_sound", "song_lyrics", "highlights", "setlist_sections")}
+        n["fan_groups"] = c.execute("SELECT count(*) AS n FROM sm.fan_groups WHERE active").fetchone()["n"]
+    return {**st, "excluded": excl, "counts": n}
+
+
+# ── 설정 ─────────────────────────────────────────────
+
+class SettingIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    data: dict
+    note: str = ""
+
+
+@router.get("/settings")
+def list_settings(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        rs = c.execute("SELECT id, name, note, created_by, created_at FROM sm.settings ORDER BY id DESC").fetchall()
+    return {"settings": rs}
+
+
+@router.get("/settings/{sid}")
+def get_setting(sid: int, a: Actor = Depends(need_actor)):
+    with tx() as c:
+        r = c.execute("SELECT id, name, data, note, created_by, created_at FROM sm.settings WHERE id = %s", (sid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "없는 설정입니다.")
+    return r
+
+
+@router.post("/settings")
+def save_setting(body: SettingIn, a: Actor = Depends(need_actor)):
+    with tx() as c:
+        ids = {r["song_id"] for r in c.execute("SELECT song_id FROM sm.map_songs WHERE included")}
+        errs = compute.check_setting(body.data, ids)
+        if errs:
+            raise HTTPException(422, {"message": "설정값이 맞지 않습니다.", "errors": errs})
+        data = {k: v for k, v in body.data.items() if k != "view"}
+        r = c.execute("INSERT INTO sm.settings (name, data, note, created_by) VALUES (%s, %s, %s, %s) RETURNING id, created_at",
+                      (body.name, Jsonb(data), body.note[:500], a.label)).fetchone()
+    return r
+
+
+# ── 계산 ─────────────────────────────────────────────
+
+class ComputeIn(BaseModel):
+    setting_id: int
+    note: str = ""
+
+
+def _run(run_id: int, setting: dict, base_id: int | None, by: str, note: str):
+    try:
+        with connect() as c:
+            base = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (base_id,)).fetchone()[0] if base_id else None
+            snap, summary = compute.build(c, setting, base, f"서버 계산 {run_id}")
+            canon = json.dumps(snap, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            sid = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                            (snap["version"]["label"], note or f"서버 계산 {run_id}", snap["schema"], Jsonb(snap),
+                             sha256(canon), len(snap["songs"]), by)).fetchone()[0]
+            c.execute("""UPDATE sm.compute_runs SET status = 'done', snapshot_id = %s, song_count = %s, summary = %s,
+                         finished_at = now() WHERE id = %s""", (sid, len(snap["songs"]), Jsonb(summary), run_id))
+    except Exception as e:  # noqa: BLE001  계산 실패는 기록에 남기고 화면에 보여 준다
+        msg = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}\n{traceback.format_exc()[-1500:]}"
+        with connect() as c:
+            c.execute("UPDATE sm.compute_runs SET status = 'failed', error = %s, finished_at = now() WHERE id = %s", (msg, run_id))
+    finally:
+        _run_lock.release()
+
+
+@router.post("/compute", status_code=202)
+def start_compute(body: ComputeIn, a: Actor = Depends(need_actor)):
+    if not _run_lock.acquire(blocking=False):
+        raise HTTPException(409, "다른 계산이 돌고 있습니다. 끝난 뒤에 다시 해 주세요.")
+    try:
+        with tx() as c:
+            # 서버가 계산 중에 다시 켜졌다면 남은 'running' 은 실패로 정리
+            c.execute("""UPDATE sm.compute_runs SET status = 'failed', error = '서버가 다시 켜져 계산이 멈췄습니다.', finished_at = now()
+                         WHERE status = 'running'""")
+            st = c.execute("SELECT id, name, data FROM sm.settings WHERE id = %s", (body.setting_id,)).fetchone()
+            if not st:
+                raise HTTPException(404, "없는 설정입니다.")
+            live = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+            base_id = live["snapshot_id"] if live else None
+            run = c.execute("""INSERT INTO sm.compute_runs (setting_id, align_to, status, by_user)
+                               VALUES (%s, %s, 'running', %s) RETURNING id""", (st["id"], base_id, a.label)).fetchone()
+    except BaseException:
+        _run_lock.release()
+        raise
+    threading.Thread(target=_run, args=(run["id"], dict(st), base_id, a.label, body.note[:500]), daemon=True).start()
+    return {"run_id": run["id"], "status": "running", "align_to": base_id}
+
+
+@router.get("/compute")
+def list_runs(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        rs = c.execute("""SELECT r.id, r.setting_id, s.name AS setting_name, r.align_to, r.status, r.snapshot_id, r.song_count,
+                                 r.by_user, r.started_at, r.finished_at, left(r.error, 300) AS error
+                          FROM sm.compute_runs r JOIN sm.settings s ON s.id = r.setting_id ORDER BY r.id DESC LIMIT 100""").fetchall()
+    return {"runs": rs}
+
+
+@router.get("/compute/{rid}")
+def get_run(rid: int, a: Actor = Depends(need_actor)):
+    with tx() as c:
+        r = c.execute("""SELECT r.*, s.name AS setting_name FROM sm.compute_runs r JOIN sm.settings s ON s.id = r.setting_id
+                         WHERE r.id = %s""", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "없는 계산입니다.")
+    return r
+
+
+# ── 하이라이트 ───────────────────────────────────────
+
+YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+class HighlightIn(BaseModel):
+    type: str
+    source: str = Field(min_length=1, max_length=60)
+    video: str
+    start_s: int = Field(ge=0)
+    end_s: int | None = None
+
+
+@router.get("/highlights")
+def list_highlights(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        rs = c.execute("""SELECT h.song_id, h.type, h.source, h.video, h.start_s, h.end_s, h.updated_by, h.updated_at
+                          FROM sm.highlights h JOIN sm.map_songs m USING (song_id) ORDER BY m.seq""").fetchall()
+    return {"highlights": rs}
+
+
+@router.post("/highlights/{song_id}")
+def save_highlight(song_id: int, body: HighlightIn, a: Actor = Depends(need_actor)):
+    if body.type not in ("mv", "audio"):
+        raise HTTPException(422, "type 은 mv 또는 audio")
+    if not YT_ID.match(body.video):
+        raise HTTPException(422, "video 는 유튜브 영상 id(11자)")
+    if body.end_s is not None and body.end_s <= body.start_s:
+        raise HTTPException(422, "끝 시각은 시작보다 뒤여야 합니다.")
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (song_id,)).fetchone():
+            raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
+        before = c.execute("SELECT type, source, video, start_s, end_s FROM sm.highlights WHERE song_id = %s", (song_id,)).fetchone()
+        after = body.model_dump()
+        if before == after:
+            return {"ok": True, "unchanged": True}
+        c.execute("""INSERT INTO sm.highlights (song_id, type, source, video, start_s, end_s, updated_by) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                     ON CONFLICT (song_id) DO UPDATE SET type = EXCLUDED.type, source = EXCLUDED.source, video = EXCLUDED.video,
+                     start_s = EXCLUDED.start_s, end_s = EXCLUDED.end_s, updated_by = EXCLUDED.updated_by, updated_at = now()""",
+                  (song_id, body.type, body.source, body.video, body.start_s, body.end_s, a.label))
+        c.execute("INSERT INTO sm.highlight_log (song_id, before, after, by_user) VALUES (%s, %s, %s, %s)",
+                  (song_id, Jsonb(before) if before else None, Jsonb(after), a.label))
+    return {"ok": True}
+
+
+# ── 팬 묶음 ──────────────────────────────────────────
+
+class FanGroupIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    song_ids: list[int] | None = None
+    active: bool | None = None
+
+
+def _check_songs(c, ids: list[int]):
+    if len(set(ids)) < 2:
+        raise HTTPException(422, "팬 묶음은 곡 2개 이상")
+    have = {r["song_id"] for r in c.execute("SELECT song_id FROM sm.map_songs WHERE song_id = ANY(%s)", (ids,))}
+    if set(ids) - have:
+        raise HTTPException(422, f"지도 곡 목록에 없는 곡: {sorted(set(ids) - have)}")
+
+
+@router.get("/fan-groups")
+def list_fan_groups(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        rs = c.execute("SELECT id, name, song_ids, active, updated_by, updated_at FROM sm.fan_groups ORDER BY id").fetchall()
+    return {"fan_groups": rs}
+
+
+@router.post("/fan-groups")
+def add_fan_group(body: FanGroupIn, a: Actor = Depends(need_actor)):
+    if not body.name or body.song_ids is None:
+        raise HTTPException(422, "name 과 song_ids 가 필요합니다.")
+    with tx() as c:
+        _check_songs(c, body.song_ids)
+        r = c.execute("INSERT INTO sm.fan_groups (name, song_ids, updated_by) VALUES (%s, %s, %s) RETURNING id",
+                      (body.name, list(dict.fromkeys(body.song_ids)), a.label)).fetchone()
+    return r
+
+
+@router.post("/fan-groups/{gid}")
+def edit_fan_group(gid: int, body: FanGroupIn, a: Actor = Depends(need_actor)):
+    with tx() as c:
+        g = c.execute("SELECT id FROM sm.fan_groups WHERE id = %s", (gid,)).fetchone()
+        if not g:
+            raise HTTPException(404, "없는 팬 묶음입니다.")
+        if body.song_ids is not None:
+            _check_songs(c, body.song_ids)
+        c.execute("""UPDATE sm.fan_groups SET name = coalesce(%s, name), song_ids = coalesce(%s, song_ids),
+                     active = coalesce(%s, active), updated_by = %s, updated_at = now() WHERE id = %s""",
+                  (body.name, list(dict.fromkeys(body.song_ids)) if body.song_ids is not None else None, body.active, a.label, gid))
+    return {"ok": True}
+
+
+# ── 판의 무리 이름 · 색 ──────────────────────────────
+# 판은 고치지 않으므로(ID-11), 무리 이름 · 색만 바꾼 새 판을 만든다. 공개는 따로(세션 로그인).
+
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class ClusterIn(BaseModel):
+    id: str
+    name: str = Field(min_length=1, max_length=40)
+    color: str
+    color_note: str = ""
+    color_dark: str | None = None
+
+
+class ClustersIn(BaseModel):
+    clusters: list[ClusterIn]
+    note: str = ""
+
+
+@router.post("/snapshots/{sid}/clusters")
+def relabel_clusters(sid: int, body: ClustersIn, a: Actor = Depends(need_actor)):
+    from server.snapshot import check as check_snapshot
+    with tx() as c:
+        r = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "없는 판입니다.")
+        d = r["data"]
+        have = {x["id"]: x for x in d["clusters"]}
+        for x in body.clusters:
+            if x.id not in have:
+                raise HTTPException(422, f"이 판에 없는 무리: {x.id}")
+            if not HEX.match(x.color) or (x.color_dark and not HEX.match(x.color_dark)):
+                raise HTTPException(422, f"무리 {x.id}: 색은 #rrggbb")
+            have[x.id].update(name=x.name, color=x.color, color_note=x.color_note, color_dark=x.color_dark)
+        d["version"]["source"] = f"{d['version'].get('source', '')} · 판 {sid}의 무리 이름 · 색 고침"
+        errs = check_snapshot(d)
+        if errs:
+            raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
+        canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        n = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (d["version"]["label"], body.note[:500] or f"판 {sid}의 무리 이름 · 색 고침", d["schema"], Jsonb(d),
+                       sha256(canon), len(d["songs"]), a.label)).fetchone()
+    return {"id": n["id"], "from": sid}

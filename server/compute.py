@@ -1,0 +1,177 @@
+"""설정 하나로 지도를 계산해 공개본 시안(판)을 만든다. 관리자 API 의 '계산' 이 부른다.
+
+- 좌표: 설정 · 곡 목록이 기준 판과 같으면 기준 판 좌표를 그대로 쓴다(ID-20).
+        다르면 새로 계산하고 기준 판(지금 공개 중인 판)에 맞춰 돌린다(ID-18).
+- 무리 글자: 기준 판 무리와 곡이 가장 많이 겹치는 글자를 이어 받는다. 이름 · 색도 이어 받고, 새 무리는 '이름 정하기 전'.
+- 곡 정보(제목 · 앨범 · 연도 · 부른 이름 · 링크): 지금은 기준 판에서 이어 받는다. sim DB 읽기를 붙이면 거기서 읽는다(ID-09).
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from . import engine as E
+from .materials import load
+from .snapshot import SCHEMA, check as check_snapshot
+
+LETTERS = "ABCDEFGHIJ"
+N_NEAR = 10
+BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS)]
+NUM_KEYS = {"mix": (0, 100), "k": (2, 10), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
+            "pinw": (0, 10), "apw": (0, 10)}
+
+
+def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
+    """설정값 검사. 빈 목록이면 통과."""
+    e = []
+    if not isinstance(d, dict):
+        return ["설정은 JSON 객체여야 합니다."]
+    for k, (lo, hi) in NUM_KEYS.items():
+        v = d.get(k)
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
+            e.append(f"{k} 는 {lo}~{hi} 숫자")
+    if isinstance(d.get("k"), float) and not float(d["k"]).is_integer():
+        e.append("k(무리 수)는 정수")
+    w = d.get("w")
+    if not isinstance(w, dict) or set(w) - set(BLOCKS):
+        e.append(f"w 는 블록 이름 → 비중. 블록: {', '.join(BLOCKS)}")
+    elif any(not isinstance(v, (int, float)) or v < 0 for v in w.values()):
+        e.append("w 비중은 0 이상 숫자")
+    for key in ("pins", "apart"):
+        for p in d.get(key, []):
+            if not (isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p) and p[0] != p[1]):
+                e.append(f"{key} 는 [곡 id, 곡 id] 짝 목록: {p!r}")
+            elif song_ids is not None and not set(p) <= song_ids:
+                e.append(f"{key}: 지도에 없는 곡 {sorted(set(p) - song_ids)}")
+    return e
+
+
+def canon(d: dict) -> str:
+    return json.dumps({k: v for k, v in d.items() if k != "view"}, sort_keys=True, ensure_ascii=False)
+
+
+def letter_map(lab, ids, base: dict | None):
+    """무리 번호 → 글자. 기준 판과 곡이 가장 많이 겹치게(헝가리안 짝짓기)."""
+    K = int(lab.max()) + 1
+    if not base:
+        return {c: LETTERS[c] for c in range(K)}, {}
+    bl = {s["id"]: s["cluster"] for s in base["songs"]}
+    olds = sorted({*bl.values()})
+    ov = np.zeros((K, len(olds)))
+    for i, s in enumerate(ids):
+        if s in bl:
+            ov[lab[i], olds.index(bl[s])] += 1
+    r, c = linear_sum_assignment(-ov)
+    out = {int(a): olds[b] for a, b in zip(r, c) if ov[a, b] > 0}
+    free = [x for x in LETTERS if x not in out.values() and x not in olds] + [x for x in olds if x not in out.values()]
+    for a in range(K):
+        if a not in out:
+            out[a] = free.pop(0)
+    size = np.bincount(lab, minlength=K)
+    keep = {out[a]: (int(ov[a, olds.index(out[a])]) if out[a] in olds else 0, int(size[a])) for a in range(K)}
+    return out, keep
+
+
+def build(c, setting: dict, base: dict | None, run_label: str):
+    """돌려줌: (시안 공개본 dict, 차이 요약 dict)"""
+    st = setting["data"]
+    m = load(c)
+    ids = m.ids
+    errs = check_setting(st, set(ids))
+    if errs:
+        raise ValueError("설정값이 맞지 않습니다: " + "; ".join(errs))
+    BL = E.block_distances(m)
+    F0, lab, _ = E.fuse(m, BL, st)
+
+    bmap = {s["id"]: s for s in base["songs"]} if base else {}
+    same_set = bool(base) and set(bmap) == set(ids)
+    keep_coords = same_set and canon(base["version"].get("setting") or {}) == canon(st)
+    if keep_coords:
+        P3 = np.array([bmap[s]["p"] for s in ids]); P2 = np.array([bmap[s]["p2"] for s in ids])
+        layout_note = f"기준 판 좌표 그대로 (설정 · 곡 목록이 같음, ID-20). 기준 판 layout: {base['version'].get('layout')}"
+    else:
+        P3, P2 = E.layout(F0)
+        layout_note = "UMAP 3D(n_neighbors 12, min_dist 0.35, seed 42, ±9) → 주성분 2축(±9)"
+        if base:
+            bid = list(bmap)
+            P3 = E.align_to(P3, np.array([bmap[s]["p"] for s in bid]), ids, bid)
+            if all(bmap[s].get("p2") for s in bid):
+                P2 = E.align_to(P2, np.array([bmap[s]["p2"] for s in bid]), ids, bid)
+            layout_note += ", 기준 판에 맞춰 돌림(ID-18)"
+
+    l2, kept = letter_map(lab, ids, base)
+    nb = E.neighbors(F0, lab, st["cb"])
+    mw, mr, _ = E.mix_ratios(F0, lab)
+    sc = E.show_counts(m)
+    en = E.energy_levels(m)
+    tags = E.lyric_tags(m)
+    kind = dict(c.execute("SELECT song_id, kind FROM sm.map_songs").fetchall())
+    hl = {r[0]: {"type": r[1], "video": r[2], "start": r[3], "end": r[4]}
+          for r in c.execute("SELECT song_id, type, video, start_s, end_s FROM sm.highlights")}
+
+    no_meta = [s for s in ids if s not in bmap]
+    if no_meta:
+        raise ValueError(f"곡 정보가 없는 곡 {no_meta}: sim DB 읽기를 붙인 뒤에 계산할 수 있습니다.")
+    songs = []
+    for i, s in enumerate(ids):
+        b = bmap[s]
+        songs.append({
+            "id": s, "title": b["title"], "album": b["album"], "year": b["year"], "kind": kind[s], "artist": b["artist"],
+            "cluster": l2[int(lab[i])],
+            "mix": {"with": l2[int(mw[i])], "ratio": round(float(mr[i]), 3)},
+            "energy": en[s], "size": E.size_level(sc[s]),
+            "p": [round(float(x), 3) for x in P3[i]], "p2": [round(float(x), 3) for x in P2[i]],
+            "near": [ids[j] for j in nb[i][:N_NEAR]],
+            "tags": tags[s], "highlight": hl.get(s), "links": b.get("links") or {},
+        })
+    bcl = {x["id"]: x for x in base["clusters"]} if base else {}
+    n = {x: 0 for x in l2.values()}
+    for s in songs:
+        n[s["cluster"]] += 1
+    clusters = []
+    for let in sorted(n):
+        # 기준 판 무리와 겹치는 곡이 있을 때만 이름 · 색을 이어 받음
+        o = bcl.get(let) if kept.get(let, (0,))[0] > 0 else None
+        o = o or {"name": "이름 정하기 전", "color_note": "", "color": "#9a9a9a", "color_dark": None}
+        clusters.append({"id": let, "name": o["name"], "color_note": o.get("color_note", ""), "color": o["color"],
+                         "color_dark": o.get("color_dark"), "n": n[let]})
+    snap = {"schema": SCHEMA,
+            "version": {"label": setting["name"], "created_at": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
+                        "source": f"{run_label} · 설정 {setting['id']}", "setting": {k: v for k, v in st.items() if k != "view"},
+                        "layout": layout_note, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
+            "clusters": clusters, "songs": songs}
+    errs = check_snapshot(snap)
+    if errs:
+        raise ValueError("공개본 형식 검사 실패: " + "; ".join(errs[:10]))
+    return snap, diff(snap, base, kept, keep_coords)
+
+
+def diff(new: dict, base: dict | None, kept: dict, keep_coords: bool) -> dict:
+    """기준 판과의 차이 요약(관리자 화면 '비교' 에 씀)"""
+    out = {"songs": len(new["songs"]), "coords": "kept" if keep_coords else "recomputed",
+           "clusters": [{"id": c["id"], "name": c["name"], "n": c["n"], "kept": kept.get(c["id"], (None,))[0]} for c in new["clusters"]]}
+    # 이어 받은 곡이 절반이 안 되는 무리: 이름 · 색을 다시 봐야 함
+    out["needs_name"] = [c["id"] for c in out["clusters"] if base and (c["kept"] or 0) * 2 < c["n"]]
+    if not base:
+        return out
+    B = {s["id"]: s for s in base["songs"]}
+    N = {s["id"]: s for s in new["songs"]}
+    common = [s for s in N if s in B]
+    out["added"] = [s for s in N if s not in B]
+    out["removed"] = [s for s in B if s not in N]
+    out["cluster_changed"] = [{"id": s, "title": N[s]["title"], "from": B[s]["cluster"], "to": N[s]["cluster"]}
+                              for s in common if B[s]["cluster"] != N[s]["cluster"]]
+    ov = {s: len(set(B[s]["near"]) & set(N[s]["near"])) for s in common}
+    out["near_same_avg"] = round(float(np.mean(list(ov.values()))), 2) if ov else None
+    out["near_mostly_changed"] = [{"id": s, "title": N[s]["title"], "same": ov[s]} for s in common if ov[s] < N_NEAR // 2]
+    mv = [float(np.abs(np.array(N[s]["p"]) - np.array(B[s]["p"])).max()) for s in common]
+    out["move_mean"] = round(float(np.mean(mv)), 3) if mv else None
+    out["move_max"] = round(float(np.max(mv)), 3) if mv else None
+    for k in ("energy", "size", "tags", "highlight"):
+        out[f"{k}_changed"] = [s for s in common if B[s].get(k) != N[s].get(k)]
+    out["mix_changed"] = [s for s in common if (B[s]["mix"] or {}).get("with") != (N[s]["mix"] or {}).get("with")
+                          or abs((B[s]["mix"] or {}).get("ratio", 0) - (N[s]["mix"] or {}).get("ratio", 0)) > 0.0005]
+    return out

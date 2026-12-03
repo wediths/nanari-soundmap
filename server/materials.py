@@ -5,6 +5,7 @@ import os
 
 import numpy as np
 import psycopg
+from psycopg.rows import tuple_row
 
 from . import engine as E
 
@@ -17,7 +18,7 @@ def connect():
 
 def status(c) -> dict:
     """곡 재료 상태: 지도에 올릴 곡마다 무엇이 빠졌는지"""
-    rows = c.execute("""
+    rows = c.cursor(row_factory=tuple_row).execute("""
         SELECT m.song_id, m.seq, s.song_id IS NOT NULL, l.song_id IS NOT NULL, h.song_id IS NOT NULL
         FROM sm.map_songs m
         LEFT JOIN sm.song_sound s USING (song_id) LEFT JOIN sm.song_lyrics l USING (song_id) LEFT JOIN sm.highlights h USING (song_id)
@@ -29,6 +30,7 @@ def status(c) -> dict:
 
 def load(c, taxonomy: str = "v2") -> E.Materials:
     """계산할 수 있는 곡(소리 · 가사가 다 있는 곡)만 계산 순서대로. 하이라이트는 계산에 쓰지 않음."""
+    c = c.cursor(row_factory=tuple_row)
     ids = [r[0] for r in c.execute("""
         SELECT m.song_id FROM sm.map_songs m JOIN sm.song_sound USING (song_id) JOIN sm.song_lyrics USING (song_id)
         WHERE m.included ORDER BY m.seq""")]

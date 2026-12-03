@@ -305,3 +305,19 @@ def energy_levels(m: Materials):
     sc = z.mean(1)
     t1, t2 = np.quantile(sc, [1 / 3, 2 / 3])
     return {s: (1 if x < t1 else 2 if x < t2 else 3) for s, x in zip(m.ids, sc)}
+
+
+# ── 6. 가사 태그 ────────────────────────────────────
+
+def lyric_tags(m: Materials):
+    """곡마다 감정 최대 2 + 소재 1 (build_all.py lyrics_top 과 같은 식: 항목 · 낱말 가중치 중 표준점수 0.8 넘는 상위)"""
+    Zl, cols = lyric_matrix(m)
+    out = {}
+    for i, s in enumerate(m.ids):
+        tops = {}
+        for d in ("emotion", "imagery"):
+            jj = [j for j, c in enumerate(cols) if c["dom"] == d and c["kind"] in ("항목", "낱말 가중치")]
+            o = sorted(jj, key=lambda j: -Zl[i, j])[:2]
+            tops[d] = [cols[j]["name"] for j in o if Zl[i, j] > 0.8]
+        out[s] = tops["emotion"][:2] + tops["imagery"][:1]
+    return out
