@@ -1,0 +1,19 @@
+{
+  "name": "nanari-sound-map-terrain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NANARI SOUND MAP · 소리의 지형 프로토타입",
+  "scripts": {
+    "build": "esbuild src/entry.js --bundle --minify --format=iife --outfile=public/app.js && node scripts/build-html.mjs",
+    "dev": "esbuild src/entry.js --bundle --format=iife --outfile=public/app.js --servedir=public --serve=8080 --define:__MAP_API__=\"\\\"http://127.0.0.1:8791/api/map\\\"\"",
+    "fetch-map": "node scripts/fetch-map.mjs",
+    "serve": "python3 -m http.server 8080 --directory public",
+    "build:html": "node scripts/build-html.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

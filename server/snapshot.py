@@ -64,3 +64,18 @@ def check(d: dict) -> list[str]:
             e.append("… 더 있음")
             break
     return e
+
+
+# ── 공개 응답 (ID-26) ─────────────────────────────────
+# /api/map 과 정적 사본은 화면에 쓰는 값만 내보낸다. 판 전체(계산 설정 · 메모 · 3D 좌표 · 진하기 등)는 관리자 API에서만.
+PUBLIC_SCHEMA = "soundmap.map/1"
+PUBLIC_CLUSTER = ("id", "name", "color", "color_dark", "n")
+PUBLIC_SONG = ("id", "title", "album", "year", "kind", "cluster", "mix", "size", "p2", "near", "tags", "highlight", "links")
+
+
+def public_view(d: dict) -> dict:
+    v = d.get("version") or {}
+    return {"schema": PUBLIC_SCHEMA,
+            "version": {"label": v.get("label"), "created_at": v.get("created_at")},
+            "clusters": [{k: c.get(k) for k in PUBLIC_CLUSTER} for c in d["clusters"]],
+            "songs": [{k: s.get(k) for k in PUBLIC_SONG} for s in d["songs"]]}

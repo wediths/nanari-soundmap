@@ -36,7 +36,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel
 
-from server.snapshot import check as check_snapshot
+from server.snapshot import check as check_snapshot, public_view
 
 
 def db_conninfo() -> str:
@@ -164,8 +164,8 @@ def public_map(request: Request):
         raise HTTPException(404, "아직 공개한 판이 없습니다.")
     if _cache["log"] != cur["log_id"]:
         with tx() as c:
-            r = c.execute("SELECT id, data::text AS body, sha256 FROM sm.snapshots WHERE id = %s", (cur["snapshot_id"],)).fetchone()
-        body = r["body"].encode()
+            r = c.execute("SELECT id, data, sha256 FROM sm.snapshots WHERE id = %s", (cur["snapshot_id"],)).fetchone()
+        body = json.dumps(public_view(r["data"]), ensure_ascii=False, separators=(",", ":")).encode()
         _cache.update(id=r["id"], log=cur["log_id"], body=body, etag=f'"{r["sha256"][:16]}-{cur["log_id"]}"')
     hdr = {"ETag": _cache["etag"], "X-Snapshot-Id": str(_cache["id"]),
            "Cache-Control": "public, max-age=60, stale-while-revalidate=600"}

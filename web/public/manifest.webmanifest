@@ -1,0 +1,14 @@
+{
+  "name": "NANARI SOUND MAP",
+  "short_name": "SOUND MAP",
+  "description": "DAY6의 186곡을 분위기에 따라 모아 그린 지도",
+  "lang": "ko",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0c11",
+  "theme_color": "#0b0c11",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
