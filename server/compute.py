@@ -3,7 +3,8 @@
 - 좌표: 설정 · 곡 목록이 기준 판과 같으면 기준 판 좌표를 그대로 쓴다(ID-20).
         다르면 새로 계산하고 기준 판(지금 공개 중인 판)에 맞춰 돌린다(ID-18).
 - 무리 글자: 기준 판 무리와 곡이 가장 많이 겹치는 글자를 이어 받는다. 이름 · 색도 이어 받고, 새 무리는 '이름 정하기 전'.
-- 곡 정보(제목 · 앨범 · 연도 · 부른 이름 · 링크): 지금은 기준 판에서 이어 받는다. sim DB 읽기를 붙이면 거기서 읽는다(ID-09).
+- 곡 정보(제목 · 앨범 · 연도 · 부른 이름 · 링크): 음악 DB(nanari-sim-db, 읽기 전용)에서 읽는다(ID-09, ID-22).
+  연결 설정이 없으면(맥 시험 등) 기준 판에서 이어 받는다.
 """
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from . import engine as E
+from . import simdb
 from .materials import load
 from .snapshot import SCHEMA, check as check_snapshot
 
@@ -112,12 +114,20 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     hl = {r[0]: {"type": r[1], "video": r[2], "start": r[3], "end": r[4]}
           for r in c.execute("SELECT song_id, type, video, start_s, end_s FROM sm.highlights")}
 
-    no_meta = [s for s in ids if s not in bmap]
+    # 곡 정보: 음악 DB(ID-22)를 읽을 수 있으면 거기서, 아니면 기준 판에서 이어 받음
+    if simdb.configured():
+        with simdb.connect() as sc_:
+            meta = simdb.song_meta(sc_, ids)
+        meta_src = "음악 DB"
+    else:
+        meta = {s: bmap[s] for s in ids if s in bmap}
+        meta_src = "기준 판"
+    no_meta = [s for s in ids if s not in meta]
     if no_meta:
-        raise ValueError(f"곡 정보가 없는 곡 {no_meta}: sim DB 읽기를 붙인 뒤에 계산할 수 있습니다.")
+        raise ValueError(f"곡 정보가 없는 곡 {no_meta} ({meta_src}에서 찾지 못함)")
     songs = []
     for i, s in enumerate(ids):
-        b = bmap[s]
+        b = meta[s]
         songs.append({
             "id": s, "title": b["title"], "album": b["album"], "year": b["year"], "kind": kind[s], "artist": b["artist"],
             "cluster": l2[int(lab[i])],
@@ -141,7 +151,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     snap = {"schema": SCHEMA,
             "version": {"label": setting["name"], "created_at": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
                         "source": f"{run_label} · 설정 {setting['id']}", "setting": {k: v for k, v in st.items() if k != "view"},
-                        "layout": layout_note, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
+                        "layout": layout_note, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
             "clusters": clusters, "songs": songs}
     errs = check_snapshot(snap)
     if errs:

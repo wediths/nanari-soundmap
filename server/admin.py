@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from server import compute
+from server import compute, simdb
 from server.app import Actor, need_actor, sha256, tx
 from server.materials import connect, status
 
@@ -152,7 +152,7 @@ def preview(body: PreviewIn, a: Actor = Depends(need_actor)):
 
 @router.get("/songs")
 def songs(a: Actor = Depends(need_actor)):
-    """지도 곡 목록(뺀 곡 포함). 제목 등은 지금 공개 중인 판에서(sim DB 읽기를 붙이면 거기서)."""
+    """지도 곡 목록(뺀 곡 포함). 제목 등은 음악 DB에서(연결 설정이 없으면 지금 공개 중인 판에서)."""
     with tx() as c:
         live = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
         meta = {}
@@ -160,6 +160,12 @@ def songs(a: Actor = Depends(need_actor)):
             d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (live["snapshot_id"],)).fetchone()["data"]
             meta = {s["id"]: s for s in d["songs"]}
         rs = c.execute("SELECT song_id, kind, seq, included, note FROM sm.map_songs ORDER BY seq").fetchall()
+    if simdb.configured():
+        try:
+            with simdb.connect() as sc_:
+                meta.update(simdb.song_meta(sc_, [r["song_id"] for r in rs]))
+        except Exception:  # noqa: BLE001  음악 DB가 잠시 안 되면 공개 판 정보만으로 보여 줌
+            pass
     for r in rs:
         s = meta.get(r["song_id"], {})
         r.update(title=s.get("title"), album=s.get("album"), year=s.get("year"), artist=s.get("artist"))
