@@ -3,6 +3,7 @@
   docker compose exec soundmap-api python tools/manage.py adduser <아이디>   # 관리자 계정 만들기 (비밀번호는 직접 입력)
   docker compose exec soundmap-api python tools/manage.py passwd <아이디>    # 비밀번호 바꾸기
   docker compose exec soundmap-api python tools/manage.py stats               # 판 수 · 공개 중인 판
+  docker compose exec soundmap-api python tools/manage.py migrate             # db/schema.sql 다시 적용(새 표만 더함)
 """
 import base64
 import getpass
@@ -58,6 +59,14 @@ def stats():
     print(f"판 {n}개, 공개 중: {live[0] if live else '없음'}" + (f" ({live[1]}, {live[2]:%Y-%m-%d %H:%M})" if live else ""))
 
 
+def migrate():
+    sql = (os.path.dirname(os.path.abspath(__file__)) + "/../db/schema.sql")
+    with conn() as c:
+        c.execute(open(sql, encoding="utf-8").read())
+        names = [r[0] for r in c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'sm' ORDER BY 1")]
+    print("적용했습니다. sm 표:", ", ".join(names))
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:] or ["help"]
-    {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats}.get(cmd, lambda: print(__doc__))()
+    {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats, "migrate": migrate}.get(cmd, lambda: print(__doc__))()

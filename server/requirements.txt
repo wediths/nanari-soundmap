@@ -2,3 +2,12 @@ fastapi==0.115.0
 uvicorn[standard]==0.30.6
 psycopg[binary]==3.2.3
 psycopg-pool==3.2.3
+# 지도 계산(server/engine.py). 맥에서 6차 설정을 만든 판과 같게 고정: 판이 바뀌면 좌표가 달라질 수 있음
+numpy==2.4.6
+scipy==1.17.1
+scikit-learn==1.9.1
+numba==0.68.1
+llvmlite==0.50.0
+pynndescent==0.7.0
+umap-learn==0.6.0
+joblib==1.6.0

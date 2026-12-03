@@ -54,3 +54,114 @@ CREATE TABLE IF NOT EXISTS sm.publish_log (
   by_user     text NOT NULL,
   at          timestamptz NOT NULL DEFAULT now()
 );
+
+-- ── I4: 지도 계산 재료 · 설정 · 계산 기록 ─────────────────────────
+-- 곡을 더하거나 빼면 표준점수가 다시 매겨지므로 거리표가 아니라 곡별 원재료를 둔다.
+-- 이 파일은 몇 번 실행해도 같다(IF NOT EXISTS). 이미 있는 DB에는 tools/manage.py migrate 로 넣는다.
+
+-- 지도에 올릴 곡 목록. 곡 정보(제목 · 앨범 등)는 sim DB에서 읽고(ID-09), 여기는 넣고 빼기와 계산 순서만.
+-- 계산 순서가 바뀌면 무리 · 좌표가 아주 조금 달라질 수 있어 순서 번호(seq)를 둔다.
+-- 6차 설정의 순서를 그대로 옮기고, 새 곡은 뒤에 붙인다.
+CREATE TABLE IF NOT EXISTS sm.map_songs (
+  song_id     integer PRIMARY KEY,
+  kind        text NOT NULL CHECK (kind IN ('group', 'solo')),
+  seq         integer NOT NULL UNIQUE,
+  included    boolean NOT NULL DEFAULT true,     -- false: 지도에서 뺀 곡(OST · 방송 등), 이유는 note
+  note        text NOT NULL DEFAULT '',
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 곡별 소리 벡터 (블록 6개 + 음량 등 정보). 맥에서 분석한 숫자만(ID-12). 음원은 서버에 없음.
+CREATE TABLE IF NOT EXISTS sm.song_sound (
+  song_id     integer PRIMARY KEY,
+  blocks      jsonb NOT NULL,                    -- {"clap":[512], "librosa":[65], "mood":[56], "instrument":[40], "essentia":[7], "effnet":[1280]}
+  info        jsonb NOT NULL,                    -- {"lufs":..., "bpm_essentia":..., ...}
+  analyzer    text NOT NULL,                     -- 분석 도구 판 (예: poc-cache-2026-11)
+  uploaded_by text NOT NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 곡별 가사 채점 결과(가사 분류 체계 v2)와 채점한 가사 줄. 줄은 영어 비율 · 반복 · 줄 길이 계산에 씀.
+CREATE TABLE IF NOT EXISTS sm.song_lyrics (
+  song_id     integer PRIMARY KEY,
+  parsed      jsonb NOT NULL,
+  lines       jsonb NOT NULL,
+  taxonomy    text NOT NULL,                     -- sm.taxonomies.version
+  model       text NOT NULL DEFAULT '',
+  uploaded_by text NOT NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sm.taxonomies (
+  version     text PRIMARY KEY,                  -- v2
+  domains     jsonb NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 공연 구역(함께 불린 곡). 당분간 단독 콘서트 세트리스트 엑셀에서 옮긴 값, 뒤에 sim DB 세트리스트로 바꿈.
+CREATE TABLE IF NOT EXISTS sm.setlist_sections (
+  id          serial PRIMARY KEY,
+  show_no     integer NOT NULL,
+  section_no  integer NOT NULL,
+  song_ids    integer[] NOT NULL,
+  source      text NOT NULL,
+  imported_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (source, show_no, section_no)
+);
+
+-- 팬 묶음(시리즈 · 연작 등). 지우지 않고 active 로 끔.
+CREATE TABLE IF NOT EXISTS sm.fan_groups (
+  id          serial PRIMARY KEY,
+  name        text NOT NULL,
+  song_ids    integer[] NOT NULL,
+  active      boolean NOT NULL DEFAULT true,
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 이름 붙인 설정. 고치면 새 줄(번호)로 저장하고 옛 설정은 그대로 둔다.
+-- data: mix, w{블록:비중}, k, cb, setw, setT, fgw, pinw, apw, pins[[a,b]], apart[[a,b]]
+CREATE TABLE IF NOT EXISTS sm.settings (
+  id          serial PRIMARY KEY,
+  name        text NOT NULL,
+  data        jsonb NOT NULL,
+  note        text NOT NULL DEFAULT '',
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 하이라이트(ID-10). 처음 값 = 고르기 페이지 확정본 186곡. 고친 기록은 highlight_log.
+CREATE TABLE IF NOT EXISTS sm.highlights (
+  song_id     integer PRIMARY KEY,
+  type        text NOT NULL CHECK (type IN ('mv', 'audio')),
+  source      text NOT NULL,                     -- day6_live_clip · youtube_topic_audio 등
+  video       text NOT NULL,                     -- 유튜브 영상 id
+  start_s     integer NOT NULL CHECK (start_s >= 0),
+  end_s       integer CHECK (end_s IS NULL OR end_s > start_s),   -- null: 시작 + 30초(BD-71)
+  updated_by  text NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sm.highlight_log (
+  id          serial PRIMARY KEY,
+  song_id     integer NOT NULL,
+  before      jsonb,
+  after       jsonb NOT NULL,
+  by_user     text NOT NULL,
+  at          timestamptz NOT NULL DEFAULT now()
+);
+
+-- 계산 기록: 어느 설정으로, 어느 판에 맞춰(ID-18), 결과 시안 판 번호
+CREATE TABLE IF NOT EXISTS sm.compute_runs (
+  id          serial PRIMARY KEY,
+  setting_id  integer NOT NULL REFERENCES sm.settings(id),
+  align_to    integer REFERENCES sm.snapshots(id),
+  status      text NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+  snapshot_id integer REFERENCES sm.snapshots(id),
+  song_count  integer,
+  summary     jsonb,                             -- 지금 공개본과 차이 요약
+  error       text,
+  by_user     text NOT NULL,
+  started_at  timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);

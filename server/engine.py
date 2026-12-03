@@ -36,6 +36,7 @@ class Materials:
     taxonomy: dict                       # 가사 분류 체계 v2 domains
     sections: list[tuple[int, list[int]]]  # (공연 번호, 그 구역에서 함께 불린 곡 id)
     fan_groups: list[list[int]]          # 팬 묶음마다 곡 id
+    info: dict[int, dict] | None = None  # id → 소리 정보(lufs 등). 진하기에 씀
 
 
 # ── 1. 블록 거리 ─────────────────────────────────────
@@ -244,7 +245,7 @@ def layout(F0, seed=42):
 
 
 def align_to(Y, prev, ids, prev_ids):
-    """이전 공개본 좌표에 맞춰 돌리기 · 뒤집기 · 옮기기 · 크기 맞추기(ID-17). 겹치는 곡으로 Procrustes."""
+    """이전 공개본 좌표에 맞춰 돌리기 · 뒤집기 · 옮기기 · 크기 맞추기(ID-18). 겹치는 곡으로 Procrustes."""
     pi = {s: i for i, s in enumerate(prev_ids)}
     common = [i for i, s in enumerate(ids) if s in pi]
     if len(common) < 3:
@@ -289,3 +290,18 @@ def show_counts(m: Materials):
 def size_level(n_shows):
     """크기 1~4단계 (BD-20: 단독 콘서트 0 / 1~3 / 4~9 / 10+회). 숫자는 화면에 내보내지 않음."""
     return 1 if n_shows == 0 else 2 if n_shows <= 3 else 3 if n_shows <= 9 else 4
+
+
+# ── 5. 진하기 (ID-13) ───────────────────────────────
+
+MOOD_ENERGETIC = 18   # mood 블록 56개 중 'energetic' 자리 (audio_features_v1 names_mood)
+
+
+def energy_levels(m: Materials):
+    """진하기 1~3: 소리 힘참 점수(mood energetic)와 음량(LUFS)을 표준화해 평균 → 지도 곡 안에서 3등분.
+    결합 지도 설정과 따로 계산하는 표시값(ID-13)."""
+    v = np.array([[float(m.sound[s]["mood"][MOOD_ENERGETIC]), float(m.info[s]["lufs"])] for s in m.ids])
+    z = (v - v.mean(0)) / v.std(0)
+    sc = z.mean(1)
+    t1, t2 = np.quantile(sc, [1 / 3, 2 / 3])
+    return {s: (1 if x < t1 else 2 if x < t2 else 3) for s, x in zip(m.ids, sc)}
