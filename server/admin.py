@@ -3,6 +3,8 @@
   GET  /api/admin/materials             곡 재료 상태(곡마다 빠진 것)
   GET  /api/admin/settings              설정 목록      GET /api/admin/settings/{id}  설정값
   POST /api/admin/settings              새 설정 저장(고칠 때도 새 번호로)
+  POST /api/admin/preview               빠른 미리보기(무리 · 비슷한 곡, 좌표 없음, 저장 안 함)
+  GET  /api/admin/songs                 지도 곡 목록(제목 포함)
   POST /api/admin/compute               설정으로 계산 시작 → 시안 판 (기준: 지금 공개 중인 판)
   GET  /api/admin/compute               계산 기록      GET /api/admin/compute/{id}   진행 · 결과 · 차이 요약
   GET  /api/admin/highlights            하이라이트 목록
@@ -28,6 +30,7 @@ from server.materials import connect, status
 
 router = APIRouter(prefix="/api/admin")
 _run_lock = threading.Lock()
+_preview_lock = threading.Lock()   # 미리보기 캐시를 한 번에 하나만 채움
 
 
 # ── 재료 ─────────────────────────────────────────────
@@ -128,6 +131,39 @@ def start_compute(body: ComputeIn, a: Actor = Depends(need_actor)):
         raise
     threading.Thread(target=_run, args=(run["id"], dict(st), base_id, a.label, body.note[:500]), daemon=True).start()
     return {"run_id": run["id"], "status": "running", "align_to": base_id}
+
+
+class PreviewIn(BaseModel):
+    data: dict
+
+
+@router.post("/preview")
+def preview(body: PreviewIn, a: Actor = Depends(need_actor)):
+    """값을 바꿀 때마다 부르는 빠른 미리보기(좌표 없음, 저장 안 함). 기준: 지금 공개 중인 판."""
+    with connect() as c:
+        live = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+        base = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (live[0],)).fetchone()[0] if live else None
+        try:
+            with _preview_lock:
+                return {"base_id": live[0] if live else None, **compute.preview(c, body.data, base)}
+        except ValueError as e:
+            raise HTTPException(422, {"message": "설정값이 맞지 않습니다.", "errors": str(e).split("; ")})
+
+
+@router.get("/songs")
+def songs(a: Actor = Depends(need_actor)):
+    """지도 곡 목록(뺀 곡 포함). 제목 등은 지금 공개 중인 판에서(sim DB 읽기를 붙이면 거기서)."""
+    with tx() as c:
+        live = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+        meta = {}
+        if live:
+            d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (live["snapshot_id"],)).fetchone()["data"]
+            meta = {s["id"]: s for s in d["songs"]}
+        rs = c.execute("SELECT song_id, kind, seq, included, note FROM sm.map_songs ORDER BY seq").fetchall()
+    for r in rs:
+        s = meta.get(r["song_id"], {})
+        r.update(title=s.get("title"), album=s.get("album"), year=s.get("year"), artist=s.get("artist"))
+    return {"songs": rs}
 
 
 @router.get("/compute")

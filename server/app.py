@@ -4,7 +4,7 @@
 - 관리자: 로그인(세션 쿠키) · Claude 토큰(Authorization: Bearer ...)
           GET  /api/snapshots              판 목록
           GET  /api/snapshots/{id}         판 내용 (시안 미리 보기)
-          POST /api/snapshots              새 판 올리기 (공개되지 않음)
+          POST /api/snapshots              새 판 올리기 (공개되지 않음). 메모는 x-note 헤더(퍼센트 인코딩)
           POST /api/snapshots/{id}/publish 공개 · 되돌리기 (사람 로그인만)
           GET  /api/publish-log            공개 기록
           /api/admin/...                   재료 · 설정 · 계산 · 하이라이트 · 팬 묶음 (server/admin.py)
@@ -82,6 +82,16 @@ def check_pw(pw: str, stored: str) -> bool:
         return False
     got = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1, dklen=len(h))
     return hmac.compare_digest(got, h)
+
+
+def header_text(v: str) -> str:
+    """헤더 값의 한글: 퍼센트 인코딩(권장) 또는 UTF-8 바이트 그대로 둘 다 받는다(헤더는 latin-1 로 풀려 들어옴)."""
+    from urllib.parse import unquote
+    try:
+        v = v.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        pass
+    return unquote(v) if "%" in v else v
 
 
 @contextmanager
@@ -259,7 +269,7 @@ async def upload_snapshot(request: Request, a: Actor = Depends(need_actor)):
         raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
     canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     h = sha256(canon)
-    note = request.headers.get("x-note", "")[:500]
+    note = header_text(request.headers.get("x-note", ""))[:500]
     with tx() as c:
         same = c.execute("SELECT id FROM sm.snapshots WHERE sha256 = %s ORDER BY id LIMIT 1", (h,)).fetchone()
         r = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
@@ -301,6 +311,19 @@ def health():
     with tx() as c:
         c.execute("SELECT 1")
     return {"ok": True}
+
+
+# 관리자 화면 (I4 4단계). 빌드 없이 파일 하나. 로그인은 화면 안에서.
+_ADMIN_HTML = os.path.join(os.path.dirname(__file__), "admin_ui", "index.html")
+
+
+@app.get("/admin")
+def admin_page():
+    with open(_ADMIN_HTML, encoding="utf-8") as f:
+        body = f.read()
+    return Response(body, media_type="text/html; charset=utf-8",
+                    headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                             "Referrer-Policy": "same-origin"})
 
 
 # 관리자 API (I4). app 의 인증 · DB 도구를 쓰므로 맨 끝에서 붙인다.

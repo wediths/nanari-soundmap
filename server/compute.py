@@ -175,3 +175,57 @@ def diff(new: dict, base: dict | None, kept: dict, keep_coords: bool) -> dict:
     out["mix_changed"] = [s for s in common if (B[s]["mix"] or {}).get("with") != (N[s]["mix"] or {}).get("with")
                           or abs((B[s]["mix"] or {}).get("ratio", 0) - (N[s]["mix"] or {}).get("ratio", 0)) > 0.0005]
     return out
+
+
+# ── 빠른 미리보기 (IQ20: 값을 바꾸면 바로, 좌표 계산 없음) ─────────────
+# 재료와 블록 거리는 재료가 바뀌지 않는 한 같으므로 메모리에 둔다.
+
+_cache: dict = {"key": None, "m": None, "BL": None}
+
+MATERIALS_KEY = """SELECT (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.map_songs),
+                          (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_sound),
+                          (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_lyrics),
+                          (SELECT count(*) || '/' || coalesce(max(imported_at)::text, '') FROM sm.setlist_sections),
+                          (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.fan_groups)"""
+
+
+def materials_cached(c):
+    from psycopg.rows import tuple_row
+    key = c.cursor(row_factory=tuple_row).execute(MATERIALS_KEY).fetchone()
+    if _cache["key"] != key:
+        m = load(c)
+        _cache.update(key=key, m=m, BL=E.block_distances(m))
+    return _cache["m"], _cache["BL"]
+
+
+def preview(c, st: dict, base: dict | None) -> dict:
+    """설정값으로 무리 · 비슷한 곡 · 섞는 비율만 계산해 기준 판과 비교. 지도 위치는 기준 판 좌표를 그대로 씀."""
+    m, BL = materials_cached(c)
+    errs = check_setting(st, set(m.ids))
+    if errs:
+        raise ValueError("; ".join(errs))
+    F0, lab, _ = E.fuse(m, BL, st)
+    l2, kept = letter_map(lab, m.ids, base)
+    nb = E.neighbors(F0, lab, st["cb"], k=N_NEAR)
+    mw, mr, _ = E.mix_ratios(F0, lab)
+    B = {s["id"]: s for s in base["songs"]} if base else {}
+    bcl = {x["id"]: x for x in base["clusters"]} if base else {}
+    songs = [{"id": s, "cluster": l2[int(lab[i])], "mix": {"with": l2[int(mw[i])], "ratio": round(float(mr[i]), 3)},
+              "near": [m.ids[j] for j in nb[i]]} for i, s in enumerate(m.ids)]
+    n = {}
+    for s in songs:
+        n[s["cluster"]] = n.get(s["cluster"], 0) + 1
+    clusters = []
+    for let in sorted(n):
+        k = kept.get(let, (0,))[0]
+        o = bcl.get(let) if k > 0 else None
+        clusters.append({"id": let, "n": n[let], "kept": k if base else None, "name": o["name"] if o else "이름 정하기 전",
+                         "color": o["color"] if o else "#9a9a9a", "needs_name": bool(base) and k * 2 < n[let]})
+    common = [s for s in songs if s["id"] in B]
+    ov = [len(set(s["near"]) & set(B[s["id"]]["near"])) for s in common]
+    return {"clusters": clusters, "songs": songs,
+            "summary": {"songs": len(songs),
+                        "cluster_changed": sum(1 for s in common if s["cluster"] != B[s["id"]]["cluster"]),
+                        "near_same_avg": round(float(np.mean(ov)), 2) if ov else None,
+                        "near_mostly_changed": sum(1 for x in ov if x < N_NEAR // 2),
+                        "same_as_base_setting": bool(base) and canon(base["version"].get("setting") or {}) == canon(st)}}
