@@ -1,0 +1,63 @@
+"""SOUND MAP 관리 명령. 서버에서 컨테이너 안으로 실행한다.
+
+  docker compose exec soundmap-api python tools/manage.py adduser <아이디>   # 관리자 계정 만들기 (비밀번호는 직접 입력)
+  docker compose exec soundmap-api python tools/manage.py passwd <아이디>    # 비밀번호 바꾸기
+  docker compose exec soundmap-api python tools/manage.py stats               # 판 수 · 공개 중인 판
+"""
+import base64
+import getpass
+import hashlib
+import os
+import secrets
+import sys
+
+import psycopg
+
+
+def conn():
+    return psycopg.connect(host=os.environ.get("POSTGRES_HOST", "soundmap-db"), port=os.environ.get("POSTGRES_PORT", "5432"),
+                           dbname=os.environ.get("POSTGRES_DB", "soundmap"), user=os.environ.get("POSTGRES_USER", "soundmap"),
+                           password=os.environ["POSTGRES_PASSWORD"], connect_timeout=5)
+
+
+def hash_pw(pw):
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    return "scrypt$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(h).decode()
+
+
+def ask_pw():
+    p1 = getpass.getpass("비밀번호: ")
+    p2 = getpass.getpass("한 번 더: ")
+    if p1 != p2:
+        sys.exit("두 번 넣은 비밀번호가 다릅니다.")
+    if len(p1) < 10:
+        sys.exit("비밀번호는 10자 이상으로 해 주세요.")
+    return p1
+
+
+def adduser(name):
+    pw = ask_pw()
+    with conn() as c:
+        c.execute("INSERT INTO sm.users (username, pw_hash) VALUES (%s, %s)", (name, hash_pw(pw)))
+    print(f"계정을 만들었습니다: {name}")
+
+
+def passwd(name):
+    pw = ask_pw()
+    with conn() as c:
+        n = c.execute("UPDATE sm.users SET pw_hash = %s WHERE username = %s", (hash_pw(pw), name)).rowcount
+        c.execute("DELETE FROM sm.sessions WHERE user_id = (SELECT id FROM sm.users WHERE username = %s)", (name,))
+    print("바꿨습니다. 로그인돼 있던 브라우저는 다시 로그인해야 합니다." if n else f"없는 계정: {name}")
+
+
+def stats():
+    with conn() as c:
+        n = c.execute("SELECT count(*) FROM sm.snapshots").fetchone()[0]
+        live = c.execute("SELECT snapshot_id, action, at FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+    print(f"판 {n}개, 공개 중: {live[0] if live else '없음'}" + (f" ({live[1]}, {live[2]:%Y-%m-%d %H:%M})" if live else ""))
+
+
+if __name__ == "__main__":
+    cmd, *args = sys.argv[1:] or ["help"]
+    {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats}.get(cmd, lambda: print(__doc__))()

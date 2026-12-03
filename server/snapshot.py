@@ -1,0 +1,63 @@
+"""공개본(snapshot) v1 검사. 서버(올리기)와 pipeline(만들기) 양쪽에서 쓴다. 형식: docs/공개본_형식_v1.md"""
+from __future__ import annotations
+
+SCHEMA = "soundmap.snapshot/1"
+LETTERS = set("ABCDEFGHIJ")
+SITES = {"melon", "genie", "bugs", "flo", "ytmusic", "spotify", "apple"}
+
+
+def check(d: dict) -> list[str]:
+    """문제 목록을 돌려준다. 빈 목록이면 통과."""
+    e: list[str] = []
+    if not isinstance(d, dict) or d.get("schema") != SCHEMA:
+        return [f"schema 는 {SCHEMA} 이어야 합니다."]
+    v = d.get("version")
+    if not isinstance(v, dict) or not v.get("label"):
+        e.append("version.label 이 없습니다.")
+    cl = d.get("clusters")
+    if not isinstance(cl, list) or not cl:
+        return e + ["clusters 가 비어 있습니다."]
+    cids = set()
+    for c in cl:
+        if c.get("id") not in LETTERS or c["id"] in cids:
+            e.append(f"무리 id 가 이상합니다: {c.get('id')!r}")
+        cids.add(c.get("id"))
+        if not c.get("name") or not str(c.get("color", "")).startswith("#"):
+            e.append(f"무리 {c.get('id')}: name · color 가 필요합니다.")
+    songs = d.get("songs")
+    if not isinstance(songs, list) or not songs:
+        return e + ["songs 가 비어 있습니다."]
+    ids = [s.get("id") for s in songs]
+    idset = set(ids)
+    if len(idset) != len(ids):
+        e.append("곡 id 가 겹칩니다.")
+    for s in songs:
+        k = f"곡 {s.get('id')}"
+        if not isinstance(s.get("id"), int) or not s.get("title"):
+            e.append(f"{k}: id(정수) · title 이 필요합니다.")
+        if s.get("kind") not in ("group", "solo"):
+            e.append(f"{k}: kind 는 group/solo")
+        if s.get("cluster") not in cids:
+            e.append(f"{k}: 없는 무리 {s.get('cluster')!r}")
+        m = s.get("mix")
+        if m is not None and (m.get("with") not in cids or not 0 <= float(m.get("ratio", -1)) <= 0.5):
+            e.append(f"{k}: mix 가 이상합니다.")
+        if s.get("energy") not in (1, 2, 3):
+            e.append(f"{k}: energy 는 1~3")
+        if s.get("size") not in (1, 2, 3, 4):
+            e.append(f"{k}: size 는 1~4")
+        p = s.get("p")
+        if not (isinstance(p, list) and len(p) == 3 and all(isinstance(x, (int, float)) for x in p)):
+            e.append(f"{k}: p 는 숫자 3개")
+        nb = s.get("near") or []
+        if any(j not in idset or j == s.get("id") for j in nb):
+            e.append(f"{k}: near 에 없는 곡이나 자기 자신이 있습니다.")
+        h = s.get("highlight")
+        if h is not None and (h.get("type") not in ("mv", "audio") or not h.get("video") or not isinstance(h.get("start"), int)):
+            e.append(f"{k}: highlight 가 이상합니다.")
+        if set((s.get("links") or {})) - SITES:
+            e.append(f"{k}: 모르는 링크 이름 {sorted(set(s['links']) - SITES)}")
+        if len(e) > 50:
+            e.append("… 더 있음")
+            break
+    return e

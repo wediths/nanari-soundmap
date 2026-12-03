@@ -1,0 +1,14 @@
+# 맥에서 시험할 때:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# app_nanari 네트워크가 없으니 포트로 연다. http 라서 쿠키 Secure 를 끈다.
+networks:
+  proxy:
+    external: false
+    name: soundmap_local_proxy
+services:
+  soundmap-api:
+    environment:
+      COOKIE_SECURE: "0"
+      ALLOW_ORIGINS: "https://soundmap.nanari.today,http://localhost:5173,http://127.0.0.1:5173"
+    ports:
+      - "127.0.0.1:8791:8000"

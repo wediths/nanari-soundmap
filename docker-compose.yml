@@ -1,0 +1,41 @@
+# NANARI SOUND MAP — API · 관리자 · PostgreSQL
+# 서버(Lightsail)에서는 nginx 가 app_nanari 네트워크로 nanari-soundmap-api:8000 을 찾아간다 (manage · sim 과 같은 방식).
+# 맥에서 시험할 때는 docker-compose.local.yml 을 덧붙인다.
+
+name: nanari-soundmap
+
+networks:
+  default:
+    name: soundmap_internal
+  proxy:
+    external: true
+    name: app_nanari
+
+services:
+  soundmap-db:
+    image: postgres:17-alpine
+    container_name: nanari-soundmap-db
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ${SOUNDMAP_VOLUME_DIR:-./volume}/postgres:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/10_schema.sql:ro
+    # DB 툴 접속용. 기본은 서버 안에서만(127.0.0.1). 5433 음악 DB, 5434 sim 이 쓰므로 5435.
+    ports:
+      - "${SOUNDMAP_DB_BIND:-127.0.0.1}:${SOUNDMAP_DB_PORT:-5435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  soundmap-api:
+    build: .
+    image: nanari-soundmap:latest
+    container_name: nanari-soundmap-api
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      soundmap-db:
+        condition: service_healthy
+    networks: [default, proxy]
