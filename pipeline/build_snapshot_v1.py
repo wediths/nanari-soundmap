@@ -125,6 +125,7 @@ def main():
             'energy': en[s['id']],
             'size': int(r['동그라미 크기 단계'].split()[0]),
             'p': pos[s['id']]['p'],
+            'p2': [round(float(r['지도 x']), 3), round(float(r['지도 y']), 3)],
             'near': [ids[j] for j in np.argsort(F[i])[:N_NEAR]],
             'tags': tags,
             'highlight': hl.get(s['id']),

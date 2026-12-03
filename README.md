@@ -7,7 +7,7 @@ DAY6 곡을 소리 · 가사 · 공연 기록으로 묶은 3D 지도. 결정 기
 | `pipeline/` | 공개본(snapshot) 만들기. 지금은 맥에서 6차 설정 결과로 만든다 (`build_snapshot_v1.py`) |
 | `server/` | API · 관리자 (FastAPI). `soundmap-api.nanari.today` |
 | `db/` | 서버 DB 표 (`sm` 스키마) |
-| `web/` | 이용자 화면 (I3, Vercel) |
+| (화면) | 이용자 화면은 UI/UX 개발자님 담당(ID-15). 저장소 위치는 개발자님과 정함 |
 | `admin/` | 관리자 화면 (I4) |
 | `docs/` | 공개본 형식 등 |
 

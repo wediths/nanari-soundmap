@@ -49,6 +49,9 @@ def check(d: dict) -> list[str]:
         p = s.get("p")
         if not (isinstance(p, list) and len(p) == 3 and all(isinstance(x, (int, float)) for x in p)):
             e.append(f"{k}: p 는 숫자 3개")
+        p2 = s.get("p2")
+        if p2 is not None and not (isinstance(p2, list) and len(p2) == 2 and all(isinstance(x, (int, float)) for x in p2)):
+            e.append(f"{k}: p2 는 숫자 2개")
         nb = s.get("near") or []
         if any(j not in idset or j == s.get("id") for j in nb):
             e.append(f"{k}: near 에 없는 곡이나 자기 자신이 있습니다.")
