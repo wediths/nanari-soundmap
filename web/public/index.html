@@ -504,6 +504,82 @@ body.playing header .cap{display:none}
 }
 :root[data-theme] .find:focus-within,:root[data-theme] .find:has(#res:not([hidden])){z-index:9}
 </style>
+<style>
+#guide{position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;transition:opacity .45s ease;font-family:SUIT,system-ui,sans-serif}
+#guide.on{opacity:1}
+#guide .g-draw{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+#guide .g-veil{fill:rgba(6,7,12,.52)}
+#guide .g-ring{fill:none;vector-effect:non-scaling-stroke}
+#guide .g-ring.r1{stroke:rgba(255,255,255,.92);stroke-width:1.3}
+#guide .g-ring.r2{stroke:rgba(255,255,255,.4);stroke-width:1}
+#guide .g-ring.r3{stroke:rgba(255,255,255,.22);stroke-width:1;stroke-dasharray:1.5 4.5;stroke-linecap:round}
+#guide .g-rings .g-ring{transform-box:fill-box;transform-origin:center}
+#guide .g-rings.in .g-ring{animation:g-ring .7s cubic-bezier(.2,.8,.2,1) both}
+#guide .g-rings.in .r2{animation-delay:.06s}#guide .g-rings.in .r3{animation-delay:.12s}
+@keyframes g-ring{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:none}}
+#guide .g-rip{fill:none;stroke:rgba(255,255,255,.5);stroke-width:1}
+#guide .g-lead{stroke:rgba(255,255,255,.62);stroke-width:1}
+#guide .g-end{fill:#fff}
+#guide .g-end-b{fill:none;stroke:#fff;stroke-width:1.2}
+#guide .g-note{position:absolute;left:0;top:0;width:328px;pointer-events:auto;color:var(--ink);transition:transform .6s cubic-bezier(.22,.8,.24,1);will-change:transform}
+#guide .g-note::before{content:"";position:absolute;inset:-40px -52px;z-index:-1;pointer-events:none;background:radial-gradient(closest-side,rgba(11,12,17,.9) 58%,rgba(11,12,17,0))}
+#guide .g-zone{position:absolute;inset:-26px -16px;pointer-events:none}
+#guide .g-head{display:flex;align-items:center;gap:12px;height:16px}
+#guide .g-k{font-size:11px;font-weight:800;letter-spacing:.24em;color:var(--sub2)}
+#guide .g-route{display:block;overflow:visible}
+#guide .g-route .rl{stroke:rgba(255,255,255,.2);stroke-width:1}
+#guide .g-route .rl.done{stroke:rgba(255,255,255,.7)}
+#guide .g-route .rn{fill:rgba(255,255,255,.28);transition:r .3s}
+#guide .g-route .rn.done{fill:rgba(255,255,255,.75)}
+#guide .g-route .rn.now{fill:none;stroke:#fff;stroke-width:1.4}
+#guide .g-n{margin-left:auto;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--sub);font-variant-numeric:tabular-nums}
+#guide .g-copy{margin-top:16px}
+#guide .g-copy.in>*{animation:g-in .5s cubic-bezier(.2,.8,.2,1) both}
+#guide .g-copy.in .g-b{animation-delay:.05s}
+@keyframes g-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#guide .g-t{margin:0;font-size:21px;line-height:29px;font-weight:700;letter-spacing:-.02em;color:#fff;word-break:keep-all}
+#guide .g-b{margin:8px 0 0;font-size:14px;line-height:22px;color:var(--sub2);word-break:keep-all}
+#guide .g-acts{display:flex;align-items:center;gap:8px;margin-top:20px}
+#guide button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#guide .g-skip{margin-right:auto;min-height:44px;padding:0 2px;border:0;background:none;color:var(--sub);font-size:13px;letter-spacing:.01em}
+#guide .g-skip:hover{color:var(--ink)}
+#guide .g-prev{width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.04);color:var(--ink);display:grid;place-items:center}
+#guide .g-prev[hidden]{display:none}
+#guide .g-prev:hover{border-color:rgba(255,255,255,.45)}
+#guide .g-next{height:44px;display:inline-flex;align-items:center;gap:8px;padding:0 18px 0 22px;border:0;border-radius:22px;background:#fff;color:#0b0c11;font-size:14px;font-weight:700;letter-spacing:-.005em;transition:transform .15s}
+#guide .g-next:active{transform:scale(.97)}
+#guide button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+body.guiding #hint{opacity:0}
+@media (max-width:639px),(max-width:899px) and (min-height:520px){
+  #guide .g-note{width:calc(100vw - 28px);max-width:380px}
+  #guide .g-t{font-size:19px;line-height:27px}
+  #guide .g-note::before{inset:-32px -28px}
+}
+:root[data-theme="light"] #guide .g-veil{fill:rgba(255,255,255,.62)}
+:root[data-theme="light"] #guide .g-ring.r1{stroke:rgba(23,23,25,.88)}
+:root[data-theme="light"] #guide .g-ring.r2{stroke:rgba(23,23,25,.34)}
+:root[data-theme="light"] #guide .g-ring.r3{stroke:rgba(23,23,25,.22)}
+:root[data-theme="light"] #guide .g-rip{stroke:rgba(23,23,25,.45)}
+:root[data-theme="light"] #guide .g-lead{stroke:rgba(23,23,25,.55)}
+:root[data-theme="light"] #guide .g-end{fill:#171719}
+:root[data-theme="light"] #guide .g-end-b{fill:none;stroke:#171719}
+:root[data-theme="light"] #guide .g-note::before{background:radial-gradient(closest-side,rgba(255,255,255,.94) 58%,rgba(255,255,255,0))}
+:root[data-theme="light"] #guide .g-k{color:var(--neutral)}
+:root[data-theme="light"] #guide .g-route .rl{stroke:rgba(23,23,25,.16)}
+:root[data-theme="light"] #guide .g-route .rl.done{stroke:rgba(23,23,25,.7)}
+:root[data-theme="light"] #guide .g-route .rn{fill:rgba(23,23,25,.22)}
+:root[data-theme="light"] #guide .g-route .rn.done{fill:rgba(23,23,25,.8)}
+:root[data-theme="light"] #guide .g-route .rn.now{stroke:#171719}
+:root[data-theme="light"] #guide .g-n{color:var(--alt)}
+:root[data-theme="light"] #guide .g-t{color:var(--strong)}
+:root[data-theme="light"] #guide .g-b{color:var(--neutral);font-size:15px;line-height:23px}
+:root[data-theme="light"] #guide .g-skip{color:var(--alt)}
+:root[data-theme="light"] #guide .g-skip:hover{color:var(--ink)}
+:root[data-theme="light"] #guide .g-prev{border-color:var(--line);background:var(--elev);color:var(--ink)}
+:root[data-theme="light"] #guide .g-next{background:var(--inv-bg);color:var(--inv-label)}
+:root[data-theme="light"] #guide button:focus-visible{outline-color:var(--primary-strong)}
+@media (prefers-reduced-motion:reduce){#guide,#guide .g-note{transition:none}#guide .g-rip{display:none}#guide .g-rings.in .g-ring,#guide .g-copy.in>*{animation:none}}
+</style>
 </head>
 <body>
 <div id="boot" role="status" aria-live="polite"><p class="wm">NANARI SOUND MAP</p><span class="bar" aria-hidden="true"><i></i></span><p>지도를 불러오는 중</p></div>
@@ -533,6 +609,7 @@ body.playing header .cap{display:none}
   <button class="row" id="open-list">곡 목록 보기<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8"/></svg></button>
   <span class="hr"></span>
   <p class="mh">정보</p>
+  <button class="row" id="open-guide">사용법 다시 보기<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5"/></svg></button>
   <button class="row" id="open-about">서비스 소개<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
   <a class="row" href="https://www.instagram.com/nanari.day6" target="_blank" rel="noopener">나날이로 가기<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 13 13 7M8 7h5v5"/></svg></a>
   <p class="mnote">나날이가 운영하는 비공식 팬 페이지로, 아티스트·소속사 및 각 음원 서비스와 관련이 없습니다. 음원 서비스 로고의 권리는 각 서비스에 있습니다. 서비스 개선을 위해 곡 선택 · 재생 같은 이용 기록을 개인을 알아볼 수 없는 형태로 모읍니다.</p>

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { SONGS, HL, IDS, LINKS, MOOD, MOOD_L } from './data.js'
 import { track } from './track.js'
+import { createGuide, guideSeen } from './guide.js'
 
 /* ───────── 소리의 지형 ─────────
    DAY6의 곡 186개를 하나의 산맥으로 그린다.
@@ -1113,6 +1114,7 @@ function tickVideo() {
 /* ── 첫 방문 안내 ── */
 const hint = $('#hint')
 function hideHint() { hint.classList.add('gone') }
+let guide = null  /* 사용법 안내(guide.js). 맨 아래에서 만듦 */
 
 /* ── 포인터 ── */
 const ndc = new THREE.Vector3()
@@ -1244,6 +1246,7 @@ function frame() {
   if (firstFrame) { firstFrame = false; if (window.__smReady) window.__smReady() }
   placeLabels()
   tickVideo()
+  if (guide) guide.tick()
   requestAnimationFrame(frame)
 }
 
@@ -1253,6 +1256,8 @@ function placeLabels() {
   const dist = camera.position.distanceTo(controls.target)
   /* 무리 이름표: 큰 무리부터 자리를 잡고, 겹치면 위로 비켜 섬 */
   const taken = []
+  /* 사용법 안내 글 둘레에는 무리 이름을 띄우지 않음 */
+  const gz = document.querySelector('#guide:not([hidden]) .g-zone'), gr = gz && gz.getBoundingClientRect()
   /* 세로 휴대폰: 오른쪽 위 조작 버튼 줄 높이에 걸리는 무리 이름은 버튼 왼쪽으로 비켜 놓음 */
   const cr = isWide() ? null : document.querySelector('.ctrls').getBoundingClientRect()
   moodLabels.forEach((m) => {
@@ -1266,7 +1271,8 @@ function placeLabels() {
     taken.push([x - w / 2, y - h, w, h])
     /* 위쪽 제목 · 버튼 줄과 아래 검색창 자리에는 무리 이름을 띄우지 않음 */
     const topBand = isWide() ? 96 : 84
-    const show = z < 1 && x0 > -40 && x0 < W() + 40 && y > topBand && y < Hh() - 110
+    const inGuide = gr && gr.width && x - w / 2 < gr.right && x + w / 2 > gr.left && y - h < gr.bottom && y > gr.top
+    const show = z < 1 && x0 > -40 && x0 < W() + 40 && y > topBand && y < Hh() - 110 && !inGuide
     m.el.style.transform = 'translate(-50%,-100%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'
     /* 곡을 고르면 그 곡의 무리 이름만 남기고 나머지는 숨김(흐린 글자를 남기지 않음) */
     const o = sel >= 0 ? (m.k === SONGS[sel].cl ? 0.9 : 0) : dist > 14 ? 1 : 0.85
@@ -1290,7 +1296,7 @@ function placeLabels() {
     el.style.pointerEvents = on ? '' : 'none'
   })
 }
-const OBS = ['header', '.tools', '.ctrls', '#panel', '.find label']
+const OBS = ['header', '.tools', '.ctrls', '#panel', '.find label', '#guide:not([hidden]) .g-zone']
 function obstacles() {
   const out = []
   OBS.forEach((q) => { const e = document.querySelector(q); if (e && !e.hidden) { const r = e.getBoundingClientRect(); if (r.width && r.height) out.push(r) } })
@@ -1377,3 +1383,44 @@ if (!openFromHash()) {
   flyTo(HOME.pos.clone(), HOME.target.clone(), 2.6)
 }
 requestAnimationFrame(frame)
+
+/* ── 사용법 안내 (2026-12-04): 처음 온 브라우저에서 한 번. 메뉴의 '사용법 다시 보기'로 다시 열 수 있음 ── */
+/* 첫 단계가 짚을 봉우리: 화면 안쪽(제목 · 검색창을 피한 자리)에서 가장 높이 솟은 곡 */
+function guidePeak() {
+  let best = -1, by = -1e9
+  for (let i = 0; i < N; i++) {
+    if (!vis(i)) continue
+    const [x, y, z] = scrPt(songPos[i])
+    if (z > 1 || x < W() * 0.2 || x > W() * 0.8 || y < Hh() * 0.25 || y > Hh() * 0.7) continue
+    if (songPos[i].y > by) { by = songPos[i].y; best = i }
+  }
+  return best
+}
+/* 점 · 재생 · 듣기 단계에서 짚을 곡: 화면 가운데 가까이 보이고, 하이라이트와 음원 링크가 있는 곡 */
+function guideSong() {
+  let best = -1, bd = 1e9
+  const cx = W() / 2, cy = Hh() * 0.48
+  for (let i = 0; i < N; i++) {
+    if (!vis(i) || !HL[i] || !listenLinks(i).length) continue
+    const [x, y, z] = scrPt(songPos[i])
+    if (z > 1 || x < 60 || x > W() - 60 || y < 140 || y > Hh() - 180) continue
+    const d = Math.hypot(x - cx, y - cy)
+    if (d < bd) { bd = d; best = i }
+  }
+  return best
+}
+guide = createGuide({
+  songPt: (i) => scrPt(songPos[i]),
+  pickPeak: guidePeak,
+  pickSong: guideSong,
+  getSel: () => sel,
+  settled: () => tween === null,
+  open: (i) => { via = ''; choose(i) },
+  home: goHome,
+  setListen: (o) => setListen(o),
+  hold: (h) => { controls.autoRotate = h ? false : !REDUCED && sel < 0 },
+  hideHint,
+  reduced: REDUCED,
+})
+$('#open-guide').addEventListener('click', () => { setMenu(false); guide.start(true) })
+if (!guideSeen()) setTimeout(() => guide.start(), sel >= 0 ? 2000 : 3000)
