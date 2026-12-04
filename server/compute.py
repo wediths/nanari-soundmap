@@ -25,6 +25,23 @@ N_NEAR = 10
 BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS)]
 NUM_KEYS = {"mix": (0, 100), "k": (2, 10), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
             "pinw": (0, 10), "apw": (0, 10)}
+# 없어도 되는 값(빠지면 기본값). 비슷한 곡 거리 기준 · 경계 곡 기준 (2026-12-04)
+OPT_KEYS = {"near_pct": (1, 50), "near_min": (0, 10), "edge_pct": (5, 50)}
+DEFAULTS = {"near_pct": 5, "near_min": 3, "edge_pct": 25}
+
+
+def opt(st: dict, k: str):
+    return st.get(k, DEFAULTS[k])
+
+
+def near_rule(st: dict) -> str:
+    return (f"가까운 순 최대 {N_NEAR}곡 중 실제 거리가 전체 곡 쌍의 가까운 {opt(st, 'near_pct')}% 안쪽인 곡만"
+            f" (가까운 {opt(st, 'near_min')}곡은 늘 남김)")
+
+
+def edge_rule(st: dict) -> str:
+    return (f"무드 안 곡들과의 평균 거리가 전체 곡 쌍의 가까운 {opt(st, 'edge_pct')}% 기준보다 멀거나,"
+            " 다른 무드 곡들과 더 가까우면 경계 곡")
 
 
 def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
@@ -36,6 +53,13 @@ def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
         v = d.get(k)
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
             e.append(f"{k} 는 {lo}~{hi} 숫자")
+    for k, (lo, hi) in OPT_KEYS.items():
+        if k in d:
+            v = d[k]
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
+                e.append(f"{k} 는 {lo}~{hi} 숫자")
+    if isinstance(d.get("near_min"), float) and not float(d["near_min"]).is_integer():
+        e.append("비슷한 곡 최소 개수(near_min)는 정수로 넣습니다.")
     if isinstance(d.get("k"), float) and not float(d["k"]).is_integer():
         e.append("무드 개수(k)는 정수로 넣습니다.")
     w = d.get("w")
@@ -127,7 +151,8 @@ def build(c, setting: dict, base: dict | None, run_label: str):
             layout_note += ", 기준 버전에 맞춰 회전(ID-18)"
 
     l2, kept = letter_map(lab, ids, base)
-    nb = E.neighbors(F0, lab, st["cb"])
+    nb = E.neighbors(F0, lab, st["cb"], k=N_NEAR, pct=opt(st, "near_pct"), kmin=int(opt(st, "near_min")))
+    edge, _ = E.edge_songs(F0, lab, opt(st, "edge_pct"))
     mw, mr, _ = E.mix_ratios(F0, lab)
     sc = E.show_counts(m)
     en = E.energy_levels(m)
@@ -156,7 +181,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
             "mix": {"with": l2[int(mw[i])], "ratio": round(float(mr[i]), 3)},
             "energy": en[s], "size": E.size_level(sc[s]),
             "p": [round(float(x), 3) for x in P3[i]], "p2": [round(float(x), 3) for x in P2[i]],
-            "near": [ids[j] for j in nb[i][:N_NEAR]],
+            "near": [ids[j] for j in nb[i][:N_NEAR]], "edge": bool(edge[i]),
             "tags": tags[s], "highlight": hl.get(s), "links": b.get("links") or {},
         })
     bcl = {x["id"]: x for x in base["clusters"]} if base else {}
@@ -169,11 +194,12 @@ def build(c, setting: dict, base: dict | None, run_label: str):
         o = bcl.get(let) if kept.get(let, (0,))[0] > 0 else None
         o = o or {"name": "이름 정하기 전", "color_note": "", "color": "#9a9a9a", "color_dark": None}
         clusters.append({"id": let, "name": o["name"], "color_note": o.get("color_note", ""), "color": o["color"],
-                         "color_dark": o.get("color_dark"), "n": n[let]})
+                         "color_dark": o.get("color_dark"), "n": n[let],
+                         "n_edge": sum(1 for s in songs if s["cluster"] == let and s["edge"])})
     snap = {"schema": SCHEMA,
             "version": {"label": setting["name"], "created_at": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
                         "source": f"{run_label} · 설정 {setting['id']}", "setting": {k: v for k, v in st.items() if k != "view"},
-                        "layout": layout_note, "layout_input": lin, "setlist_source": m.setlist_source, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
+                        "layout": layout_note, "layout_input": lin, "near_rule": near_rule(st), "edge_rule": edge_rule(st), "setlist_source": m.setlist_source, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
             "clusters": clusters, "songs": songs}
     errs = check_snapshot(snap)
     if errs:
@@ -198,7 +224,9 @@ def diff(new: dict, base: dict | None, kept: dict, keep_coords: bool) -> dict:
                               for s in common if B[s]["cluster"] != N[s]["cluster"]]
     ov = {s: len(set(B[s]["near"]) & set(N[s]["near"])) for s in common}
     out["near_same_avg"] = round(float(np.mean(list(ov.values()))), 2) if ov else None
-    out["near_mostly_changed"] = [{"id": s, "title": N[s]["title"], "same": ov[s]} for s in common if ov[s] < N_NEAR // 2]
+    out["near_mostly_changed"] = [{"id": s, "title": N[s]["title"], "same": ov[s]} for s in common
+                                  if ov[s] * 2 < len(N[s]["near"])]
+    out["near_len_avg"] = round(float(np.mean([len(N[s]["near"]) for s in N])), 2)
     mv = [float(np.abs(np.array(N[s]["p"]) - np.array(B[s]["p"])).max()) for s in common]
     out["move_mean"] = round(float(np.mean(mv)), 3) if mv else None
     out["move_max"] = round(float(np.max(mv)), 3) if mv else None
@@ -239,12 +267,13 @@ def preview(c, st: dict, base: dict | None) -> dict:
         raise ValueError("; ".join(errs))
     F0, lab, _ = E.fuse(m, BL, st)
     l2, kept = letter_map(lab, m.ids, base)
-    nb = E.neighbors(F0, lab, st["cb"], k=N_NEAR)
+    nb = E.neighbors(F0, lab, st["cb"], k=N_NEAR, pct=opt(st, "near_pct"), kmin=int(opt(st, "near_min")))
+    edge, why = E.edge_songs(F0, lab, opt(st, "edge_pct"))
     mw, mr, _ = E.mix_ratios(F0, lab)
     B = {s["id"]: s for s in base["songs"]} if base else {}
     bcl = {x["id"]: x for x in base["clusters"]} if base else {}
     songs = [{"id": s, "cluster": l2[int(lab[i])], "mix": {"with": l2[int(mw[i])], "ratio": round(float(mr[i]), 3)},
-              "near": [m.ids[j] for j in nb[i]]} for i, s in enumerate(m.ids)]
+              "near": [m.ids[j] for j in nb[i]], "edge": bool(edge[i]), "edge_why": why[i]} for i, s in enumerate(m.ids)]
     n = {}
     for s in songs:
         n[s["cluster"]] = n.get(s["cluster"], 0) + 1
@@ -252,7 +281,8 @@ def preview(c, st: dict, base: dict | None) -> dict:
     for let in sorted(n):
         k = kept.get(let, (0,))[0]
         o = bcl.get(let) if k > 0 else None
-        clusters.append({"id": let, "n": n[let], "kept": k if base else None, "name": o["name"] if o else "이름 정하기 전",
+        clusters.append({"id": let, "n": n[let], "n_edge": sum(1 for s in songs if s["cluster"] == let and s["edge"]),
+                         "kept": k if base else None, "name": o["name"] if o else "이름 정하기 전",
                          "color": o["color"] if o else "#9a9a9a", "needs_name": bool(base) and k * 2 < n[let]})
     common = [s for s in songs if s["id"] in B]
     ov = [len(set(s["near"]) & set(B[s["id"]]["near"])) for s in common]
@@ -260,6 +290,10 @@ def preview(c, st: dict, base: dict | None) -> dict:
             "summary": {"songs": len(songs),
                         "cluster_changed": sum(1 for s in common if s["cluster"] != B[s["id"]]["cluster"]),
                         "near_same_avg": round(float(np.mean(ov)), 2) if ov else None,
-                        "near_mostly_changed": sum(1 for x in ov if x < N_NEAR // 2),
+                        "near_mostly_changed": sum(1 for s, x in zip(common, ov) if x * 2 < len(s["near"])),
+                        "near_len_avg": round(float(np.mean([len(s["near"]) for s in songs])), 2),
+                        "near_few": sum(1 for s in songs if len(s["near"]) < 5),
+                        "edge": sum(1 for s in songs if s["edge"]),
+                        "near_rule": near_rule(st), "edge_rule": edge_rule(st),
                         "same_as_base_setting": bool(base) and canon(base["version"].get("setting") or {}) == canon(st),
                         "coords_kept": same_layout_input(c, base, m.ids, st, layout_input(m.ids, F0), m.setlist_source)[0]}}

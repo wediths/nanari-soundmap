@@ -232,7 +232,10 @@ function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classLi
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
 
 /* ── 지도 조정 ── */
-const MAIN=[['mix','소리 반영 비율 (%) · 나머지는 가사',0,100,1],['k','무드 개수',2,10,1],['cb','비슷한 곡을 같은 무드에서 고르는 정도',0,3,0.1]];
+const MAIN=[['mix','소리 반영 비율 (%) · 나머지는 가사',0,100,1],['k','무드 개수',2,10,1],['cb','비슷한 곡을 같은 무드에서 고르는 정도',0,3,0.1],
+ ['near_pct','비슷한 곡 거리 기준 (전체 곡 쌍 중 가까운 %)',1,30,1],['near_min','비슷한 곡 최소 개수',0,10,1],['edge_pct','경계 곡 기준 (전체 곡 쌍 중 가까운 %)',5,50,1]];
+const DEF={near_pct:5,near_min:3,edge_pct:25};
+const dv=(o,k)=>o&&o[k]!=null?o[k]:DEF[k];
 const EX=[['setw','함께 부른 공연 반영 세기',0,3,0.1],['setT','공연 반영 기준 (공연 수)',1,20,1],['fgw','팬 시리즈 반영 세기',0,3,0.1],['pinw','가깝게 묶기 세기',0,3,0.1],['apw','멀리 떼기 세기',0,3,0.1]];
 const BLOCKS=['소리 · clap','소리 · librosa','소리 · mood','소리 · instrument','소리 · essentia','소리 · effnet','가사 · 감정','가사 · 가치관','가사 · 소재','가사 · 표현','가사 · 화자'];
 const BLK_KO={'소리 · clap':'소리 · 전체 느낌 (CLAP)','소리 · librosa':'소리 · 음색 · 빠르기 (librosa)','소리 · mood':'소리 · 분위기','소리 · instrument':'소리 · 악기','소리 · essentia':'소리 · 리듬 · 조성 (essentia)','소리 · effnet':'소리 · 장르 결 (EffNet)'};
@@ -259,13 +262,13 @@ async function loadSetting(id){
   renderControls();preview();
 }
 function ctl(key,label,lo,hi,step,get){
-  const v=get(),orig=key.startsWith('w:')?(S.loaded.w||{})[key.slice(2)]||0:S.loaded[key];
+  const v=get(),orig=key.startsWith('w:')?(S.loaded.w||{})[key.slice(2)]||0:dv(S.loaded,key);
   return `<div class="ctl${v!=orig?' chg':''}" data-k="${esc(key)}"><label>${esc(label)}</label><span class="v">${v}</span>
    <input class="r" type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" title="불러온 값 ${orig??'-'}"></div>`;
 }
 function renderControls(){
   const c=S.cur;
-  $('#ctlMain').innerHTML=MAIN.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>c[k])).join('');
+  $('#ctlMain').innerHTML=MAIN.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>dv(c,k))).join('');
   $('#ctlEx').innerHTML=EX.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>c[k])).join('');
   $('#ctlW').innerHTML=BLOCKS.map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.1,()=>c.w[b])).join('');
   const pr=(arr,key)=>arr.length?arr.map((p,i)=>`<div><span>${esc(title(p[0]))} · ${esc(title(p[1]))}</span><button class="x" data-del="${key}:${i}">빼기</button></div>`).join(''):'<div class="mut">없음</div>';
@@ -276,7 +279,7 @@ document.addEventListener('input',e=>{
   const k=box.dataset.k,v=+e.target.value;
   if(k.startsWith('w:'))S.cur.w[k.slice(2)]=v;else S.cur[k]=v;
   box.querySelector('.v').textContent=v;
-  const orig=k.startsWith('w:')?(S.loaded.w||{})[k.slice(2)]||0:S.loaded[k];box.classList.toggle('chg',v!=orig);
+  const orig=k.startsWith('w:')?(S.loaded.w||{})[k.slice(2)]||0:dv(S.loaded,k);box.classList.toggle('chg',v!=orig);
   clearTimeout(pvTimer);pvTimer=setTimeout(preview,180);
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;const [k,i]=b.dataset.del.split(':');S.cur[k].splice(+i,1);renderControls();preview()});
@@ -295,13 +298,17 @@ function renderPreview(){
   const r=S.prev,sm=r.summary,L=liveMap();
   $('#sum').innerHTML=`<div class="kv" style="grid-template-columns:1fr auto"><span class="mut">곡</span><span>${sm.songs}</span>
    <span class="mut">무드가 바뀐 곡</span><span>${sm.cluster_changed}</span>
-   <span class="mut">비슷한 곡 10개 중 그대로인 곡</span><span>평균 ${sm.near_same_avg??'-'}개</span>
-   <span class="mut">비슷한 곡이 절반 넘게 바뀐 곡</span><span>${sm.near_mostly_changed}곡</span></div>
+   <span class="mut">비슷한 곡 중 그대로인 곡</span><span>평균 ${sm.near_same_avg??'-'}개</span>
+   <span class="mut">비슷한 곡이 절반 넘게 바뀐 곡</span><span>${sm.near_mostly_changed}곡</span>
+   <span class="mut">곡마다 비슷한 곡 수</span><span>평균 ${sm.near_len_avg??'-'}개 · 5개 미만 ${sm.near_few??'-'}곡</span>
+   <span class="mut">경계 곡</span><span>${sm.edge??'-'}곡</span></div>
+   <p class="small mut" style="margin:4px 0 0">비슷한 곡: ${esc(sm.near_rule||'')}<br>경계 곡: ${esc(sm.edge_rule||'')}. 무드 이름은 경계 곡을 빼고 보면 공통점이 잘 보입니다.</p>
    <p class="small ${sm.coords_kept?'ok':'mut'}">${sm.coords_kept?'공개 중인 지도와 설정 · 데이터가 같습니다. 시안을 만들면 곡 위치도 그대로입니다.':(sm.same_as_base_setting?'설정은 같지만 계산 데이터(세트리스트 등)가 바뀌었습니다.':'설정이 다릅니다.')+' 시안을 만들면 곡 위치를 새로 계산해 지금 지도 방향에 맞춥니다(30초 안팎).'}</p>`;
   if(S.mood&&!r.clusters.some(c=>c.id===S.mood))S.mood=null;
-  $('#clTable').innerHTML='<tr><th>무드</th><th>곡 수</th><th>이전과 같은 곡</th></tr>'+r.clusters.map(c=>{const on=S.mood===c.id;
-    const list=on?r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>title(a.id).localeCompare(title(b.id),'ko')).map(s=>{const was=L[s.id]&&L[s.id].cluster!==s.cluster?` <span class="mut">${L[s.id].cluster}에서 옴</span>`:'';return `<div class="click" data-song="${s.id}">${esc(title(s.id))}${was}</div>`}).join(''):'';
-    return `<tr class="click${on?' on':''}" data-cl="${esc(c.id)}"><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.kept??'-'}</td></tr>${on?`<tr><td colspan="3"><div class="list">${list}</div></td></tr>`:''}`}).join('');
+  const EW={far:'무드 안 곡들과 멂',closer_other:'다른 무드와 더 가까움'};
+  $('#clTable').innerHTML='<tr><th>무드</th><th>곡 수</th><th>경계 곡</th><th>이전과 같은 곡</th></tr>'+r.clusters.map(c=>{const on=S.mood===c.id;
+    const list=on?r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>(a.edge-b.edge)||title(a.id).localeCompare(title(b.id),'ko')).map(s=>{const was=L[s.id]&&L[s.id].cluster!==s.cluster?` <span class="mut">${L[s.id].cluster}에서 옴</span>`:'';const ed=s.edge?` <span class="warn">경계 · ${EW[s.edge_why]||''}</span>`:'';return `<div class="click" data-song="${s.id}">${esc(title(s.id))}${ed}${was}</div>`}).join(''):'';
+    return `<tr class="click${on?' on':''}" data-cl="${esc(c.id)}"><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.n_edge??'-'}</td><td>${c.kept??'-'}</td></tr>${on?`<tr><td colspan="4"><div class="list">${list}</div></td></tr>`:''}`}).join('');
   const ch=r.songs.filter(s=>L[s.id]&&L[s.id].cluster!==s.cluster);
   $('#changed').innerHTML=ch.length?ch.map(s=>`<div class="click" data-song="${s.id}">${esc(title(s.id))} <span class="mut">${L[s.id].cluster} → ${s.cluster}</span></div>`).join(''):'<span class="mut">없음</span>';
   drawMap();if(S.sel)detail(S.sel);
@@ -310,7 +317,7 @@ $('#clCopy').onclick=async()=>{
   const r=S.prev,m=$('#clCopyMsg');if(!r){m.textContent='미리보기를 불러온 뒤 다시 눌러 주십시오.';m.className='small warn';return}
   const lines=[];
   for(const c of r.clusters){const nm=c.name||c.id;
-    r.songs.filter(s=>s.cluster===c.id).map(s=>title(s.id)).sort((a,b)=>a.localeCompare(b,'ko')).forEach(t=>lines.push(`${nm}, ${t}`))}
+    r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>(a.edge-b.edge)||title(a.id).localeCompare(title(b.id),'ko')).forEach(s=>lines.push(`${nm}${s.edge?' (경계)':''}, ${title(s.id)}`))}
   const txt=lines.join('\n');
   try{await navigator.clipboard.writeText(txt)}
   catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
@@ -446,7 +453,7 @@ async function openSnap(id){
    <div class="kv"><span class="mut">설정</span><span>${esc(d.version.label)}</span><span class="mut">만든 방식</span><span>${esc(d.version.source)}</span>
    <span class="mut">곡 위치</span><span>${esc(d.version.layout||'')}</span><span class="mut">곡 · 무드</span><span>${d.songs.length}곡 · 무드 ${d.clusters.length}개</span></div>
    ${sm?summaryHtml(sm):''}
-   <h3>무드 이름 · 색</h3><table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td></tr><tr class="clSongs"><td></td><td colspan="4" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).map(x=>x.title||title(x.id)).sort((a,b)=>a.localeCompare(b,'ko')).map(esc).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
+   <h3>무드 이름 · 색</h3><table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td></tr><tr class="clSongs"><td></td><td colspan="4" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).sort((a,b)=>(!!a.edge-!!b.edge)||(a.title||title(a.id)).localeCompare(b.title||title(b.id),'ko')).map(x=>esc(x.title||title(x.id))+(x.edge?' <span class="warn">(경계)</span>':'')).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
    <div class="row" style="margin-top:8px"><button class="b" id="relabel">이름 · 색만 바꿔 새 버전 만들기</button></div>
    <h3>공개</h3>${id===S.liveId?'<p class="mut small">지금 공개 중인 버전입니다.</p>':
    `<input id="pubNote" placeholder="공개 메모 (선택)" style="width:100%;margin-bottom:6px"><button class="b d" id="pub">이 버전 공개</button>${S.me.via!=='session'?'<p class="small warn">공개는 브라우저에서 로그인한 경우에만 할 수 있습니다.</p>':''}`}
@@ -465,7 +472,7 @@ function summaryHtml(sm){
   return `<h3>기준 버전과 달라진 점</h3><div class="kv">
    <span class="mut">곡 위치</span><span>${sm.coords==='kept'?'그대로':'새로 계산 · 평균 '+sm.move_mean+' · 최대 '+sm.move_max+' 이동'}</span>
    <span class="mut">무드가 바뀐 곡</span><span>${li(sm.cluster_changed)}</span>
-   <span class="mut">비슷한 곡 그대로</span><span>10개 중 평균 ${sm.near_same_avg}개</span>
+   <span class="mut">비슷한 곡 그대로</span><span>평균 ${sm.near_same_avg}개${sm.near_len_avg!=null?` (곡마다 비슷한 곡 평균 ${sm.near_len_avg}개)`:''}</span>
    <span class="mut">색 섞임이 바뀐 곡</span><span>${li(sm.mix_changed)}</span>
    <span class="mut">크기 · 진하기 · 태그 · 하이라이트</span><span>${li(sm.size_changed)} · ${li(sm.energy_changed)} · ${li(sm.tags_changed)} · ${li(sm.highlight_changed)}</span>
    <span class="mut">더한 곡 · 뺀 곡</span><span>${li(sm.added)} · ${li(sm.removed)}</span>

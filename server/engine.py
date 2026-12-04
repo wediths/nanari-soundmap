@@ -259,10 +259,55 @@ def align_to(Y, prev, ids, prev_ids):
     return (Y - ma) @ R * s + mb
 
 
-def neighbors(F0, lab, cb, k=15):
+def pair_cut(F0, pct):
+    """전체 곡 쌍 거리(F0)에서 가까운 쪽 pct% 경계값"""
+    iu = np.triu_indices(len(F0), 1)
+    return float(np.percentile(np.asarray(F0)[iu], pct))
+
+
+def neighbors(F0, lab, cb, k=15, pct=None, kmin=0):
+    """비슷한 곡: 같은 무리 보정(cb)을 뺀 거리로 가까운 순.
+    pct 를 주면 실제 거리(F0)가 전체 곡 쌍의 가까운 pct% 안쪽인 곡만 남기되, 가까운 순 kmin 곡은 늘 남긴다.
+    pct 가 없으면 예전처럼 k 곡을 모두 채운다(작업판 · check_engine 과 같은 결과)."""
     N = len(lab)
     F = F0 - cb * ((lab[:, None] == lab[None, :]) & ~np.eye(N, dtype=bool))
-    return [[int(j) for j in np.argsort(F[i], kind="stable") if j != i][:k] for i in range(N)]
+    cut = pair_cut(F0, pct) if pct is not None else None
+    out = []
+    for i in range(N):
+        order = [int(j) for j in np.argsort(F[i], kind="stable") if j != i][:k]
+        if cut is not None:
+            order = [j for r, j in enumerate(order) if r < kmin or F0[i, j] <= cut]
+        out.append(order)
+    return out
+
+
+def edge_songs(F0, lab, pct):
+    """경계 곡: 제 무리 곡들과의 평균 거리가 전체 곡 쌍의 가까운 pct% 기준보다 멀거나(own),
+    다른 무리 곡들과의 평균 거리가 제 무리보다 가까운 곡. 혼자인 무리의 곡은 경계 곡으로 보지 않는다.
+    돌려줌: (경계 여부 bool 배열, 이유 목록 'far' | 'closer_other' | None)"""
+    N = len(lab); K = int(lab.max()) + 1
+    cut = pair_cut(F0, pct)
+    A = np.full((N, K), np.nan)
+    for c in range(K):
+        msk0 = lab == c
+        for i in range(N):
+            msk = msk0.copy(); msk[i] = False
+            if msk.any():
+                A[i, c] = F0[i, msk].mean()
+    own = A[np.arange(N), lab]
+    A2 = A.copy(); A2[np.arange(N), lab] = np.inf
+    other = np.nanmin(A2, 1)
+    why = []
+    for i in range(N):
+        if np.isnan(own[i]):
+            why.append(None)
+        elif other[i] < own[i]:
+            why.append("closer_other")
+        elif own[i] > cut:
+            why.append("far")
+        else:
+            why.append(None)
+    return np.array([w is not None for w in why]), why
 
 
 def mix_ratios(F0, lab, T=0.1):
