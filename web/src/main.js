@@ -105,8 +105,10 @@ controls.maxPolarAngle = Math.PI * 0.47
 controls.autoRotate = !REDUCED
 controls.autoRotateSpeed = 0.35
 controls.screenSpacePanning = false
-/* 터치: 한 손가락은 지도 이동, 두 손가락은 확대 · 회전 (2026-12-04 요청). 마우스는 그대로(왼쪽 끌기 회전) */
+/* 터치: 한 손가락은 지도 이동, 두 손가락은 확대 · 회전 (2026-12-04 요청) */
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
+/* 마우스: 왼쪽 끌기는 지도 이동, 오른쪽 끌기는 회전, 휠은 확대 · 축소 (2026-12-04 요청) */
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }
 
 const U = {
   uTime: { value: 0 },
@@ -1142,6 +1144,7 @@ cv.addEventListener('pointerup', (e) => {
   const moved = Math.hypot(e.clientX - down[0], e.clientY - down[1])
   down = null
   if (moved > 6) return
+  if (e.pointerType === 'mouse' && e.button !== 0) return  // 오른쪽 클릭(회전용)으로는 곡을 고르지 않음
   const r = cv.getBoundingClientRect()
   const i = pickAt(e.clientX - r.left, e.clientY - r.top)
   if (i >= 0) { via = 'map'; choose(i) }
