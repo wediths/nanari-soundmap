@@ -446,13 +446,13 @@ async function openSnap(id){
    <div class="kv"><span class="mut">설정</span><span>${esc(d.version.label)}</span><span class="mut">만든 방식</span><span>${esc(d.version.source)}</span>
    <span class="mut">곡 위치</span><span>${esc(d.version.layout||'')}</span><span class="mut">곡 · 무드</span><span>${d.songs.length}곡 · 무드 ${d.clusters.length}개</span></div>
    ${sm?summaryHtml(sm):''}
-   <h3>무드 이름 · 색</h3><table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td></tr>`).join('')}</table>
+   <h3>무드 이름 · 색</h3><table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td></tr><tr class="clSongs"><td></td><td colspan="4" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).map(x=>x.title||title(x.id)).sort((a,b)=>a.localeCompare(b,'ko')).map(esc).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
    <div class="row" style="margin-top:8px"><button class="b" id="relabel">이름 · 색만 바꿔 새 버전 만들기</button></div>
    <h3>공개</h3>${id===S.liveId?'<p class="mut small">지금 공개 중인 버전입니다.</p>':
    `<input id="pubNote" placeholder="공개 메모 (선택)" style="width:100%;margin-bottom:6px"><button class="b d" id="pub">이 버전 공개</button>${S.me.via!=='session'?'<p class="small warn">공개는 브라우저에서 로그인한 경우에만 할 수 있습니다.</p>':''}`}
    <div id="snapMsg"></div>`;
   $('#relabel').onclick=async()=>{
-    const cl=$$('#clEdit tr').map(t=>({id:t.dataset.c,name:t.querySelector('.nm').value.trim(),color:t.querySelector('.co').value,color_note:t.querySelector('.cn').value.trim(),color_dark:(d.clusters.find(c=>c.id===t.dataset.c)||{}).color_dark||null}));
+    const cl=$$('#clEdit tr[data-c]').map(t=>({id:t.dataset.c,name:t.querySelector('.nm').value.trim(),color:t.querySelector('.co').value,color_note:t.querySelector('.cn').value.trim(),color_dark:(d.clusters.find(c=>c.id===t.dataset.c)||{}).color_dark||null}));
     try{const r=await api('POST',`/api/admin/snapshots/${id}/clusters`,{clusters:cl});PG.snap=1;await loadSnaps();openSnap(r.id)}catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
   const pb=$('#pub');if(pb)pb.onclick=async()=>{
     if(!confirm(`버전 ${id}을 공개합니다. 이용자 화면의 지도가 바뀝니다. 계속할까요?`))return;
