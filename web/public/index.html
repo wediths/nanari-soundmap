@@ -617,6 +617,9 @@ header::before{content:"";position:absolute;z-index:-1;inset:-70px -90px -50px -
 header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px rgba(11,12,17,.7)}
 :root[data-theme="light"] header::before{background:radial-gradient(closest-side,rgba(255,255,255,.7) 50%,rgba(255,255,255,0))}
 :root[data-theme="light"] header .wm,:root[data-theme="light"] header .sub,:root[data-theme="light"] header .cap{text-shadow:0 0 2px rgba(255,255,255,.8),0 0 8px rgba(255,255,255,.7)}
+.p-note{margin:0;padding:10px 20px 14px;border-top:1px solid rgba(var(--fg),.08);font-size:11px;line-height:16px;color:var(--sub);opacity:.8;word-break:keep-all;flex:none}
+:root[data-theme="light"] .p-note{border-top-color:var(--line);color:var(--alt)}
+@media (min-width:640px) and (max-height:519px){:root[data-theme] body.playing #panel .p-note{display:none}}
 </style>
 </head>
 <body>
@@ -684,6 +687,7 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
   </div>
   <h3 class="p-sub">비슷한 곡</h3>
   <ol class="p-list"></ol>
+  <p class="p-note">비슷한 곡과 지도 모양은 업데이트에 따라 달라질 수 있습니다.</p>
 </section>
 
 <div class="find">
