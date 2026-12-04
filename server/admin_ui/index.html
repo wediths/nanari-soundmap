@@ -168,7 +168,8 @@ tr.click{cursor:pointer}
 
 <section id="t-hl" class="hidden">
  <div class="card"><h2>하이라이트 구간</h2>
-  <div class="row"><input id="hlQ" placeholder="곡 이름으로 찾기"><span class="small mut">고친 값은 다음 시안부터 들어갑니다. 끝 시간을 비우면 시작부터 30초입니다.</span></div>
+  <div class="row"><input id="hlQ" placeholder="곡 이름으로 찾기"><span class="small mut">끝 시간을 비우면 시작부터 30초입니다.</span></div>
+  <div id="hlPend" class="msg"></div>
   <table id="hlTable" class="small" style="margin-top:8px"></table><div id="hlPager"></div></div>
 </section>
 
@@ -597,7 +598,17 @@ function summaryHtml(sm){
 
 /* ── 하이라이트 구간 ── */
 let hlRows=[];
-async function loadHl(){const r=await api('GET','/api/admin/highlights');hlRows=r.highlights;renderHl()}
+async function loadHl(){const r=await api('GET','/api/admin/highlights');hlRows=r.highlights;renderHl();loadHlPend()}
+async function loadHlPend(){const p=$('#hlPend');
+  try{const r=await api('GET','/api/admin/highlights/pending');
+    if(!r.changed.length){p.className='msg';p.textContent='사이트에 보이는 하이라이트와 저장한 값이 모두 같습니다.';return}
+    p.className='msg attn';p.innerHTML=`저장했지만 사이트에 아직 반영하지 않은 곡 ${r.changed.length}개: ${r.changed.map(x=>esc(x.title)).join(', ')}
+     <div class="row" style="margin-top:6px"><button class="b p" id="hlApply">사이트에 반영</button><span class="small mut">지도는 그대로 두고 하이라이트만 바꿔 바로 공개합니다. 1분쯤 뒤 사이트에 보입니다.</span></div>`;
+    $('#hlApply').onclick=async()=>{if(!confirm(`하이라이트 ${r.changed.length}곡을 사이트에 반영합니다. 지도는 바뀌지 않습니다.`))return;
+      try{const x=await api('POST','/api/admin/publish-highlights');p.className='msg';
+        p.textContent=x.unchanged?'바뀐 내용이 없습니다.':`반영했습니다(버전 ${x.from} → ${x.live_id}). 1분쯤 뒤 사이트에 보입니다. 되돌리려면 '버전 · 공개' 탭에서 이전 버전(${x.from})을 다시 공개합니다.`;loadCommon()}
+      catch(e){p.className='msg err';p.textContent=e.message}}}
+  catch(e){p.className='msg err';p.textContent=e.message}}
 function renderHl(){
   const q=$('#hlQ').value.trim().toLowerCase();
   const pg=paged('hl',hlRows.filter(h=>!q||title(h.song_id).toLowerCase().includes(q)),20);
@@ -612,7 +623,7 @@ PGR.hl=renderHl;
 $('#hlQ').oninput=()=>{PG.hl=1;renderHl()};
 $('#hlTable').onclick=async e=>{const b=e.target.closest('.sv');if(!b)return;const t=b.closest('tr'),id=+t.dataset.h,m=t.querySelector('.hm');
   const en=t.querySelector('.en').value;const body={type:t.querySelector('.ty').value,source:t.querySelector('.so').value.trim(),video:t.querySelector('.vi').value.trim(),start_s:+t.querySelector('.st').value,end_s:en===''?null:+en};
-  try{const r=await api('POST','/api/admin/highlights/'+id,body);m.textContent=r.unchanged?'바뀐 내용 없음':'저장했습니다';m.className='small ok hm';
+  try{const r=await api('POST','/api/admin/highlights/'+id,body);m.textContent=r.unchanged?'바뀐 내용 없음':'저장했습니다';m.className='small ok hm';loadHlPend();
     Object.assign(hlRows.find(h=>h.song_id===id),body)}catch(x){m.textContent=x.message;m.className='small warn hm'}};
 
 /* ── 팬 시리즈 ── */

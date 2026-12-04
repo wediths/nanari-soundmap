@@ -9,6 +9,8 @@
   GET  /api/admin/compute               계산 기록      GET /api/admin/compute/{id}   진행 · 결과 · 차이 요약
   GET  /api/admin/highlights            하이라이트 목록
   POST /api/admin/highlights/{song_id}  하이라이트 고치기(고친 기록 남김)
+  GET  /api/admin/highlights/pending    공개 중인 판과 하이라이트가 다른 곡
+  POST /api/admin/publish-highlights     공개 중인 판에 하이라이트만 바꿔 넣은 새 판을 만들고 바로 공개(세션만)
   GET  /api/admin/fan-groups            팬 묶음
   POST /api/admin/fan-groups            새 팬 묶음     POST /api/admin/fan-groups/{id}  고치기 · 끄기(active)
   POST /api/admin/snapshots/{id}/clusters  무리 이름 · 색만 바꾼 새 판 만들기
@@ -29,7 +31,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from server import compute, simdb
-from server.app import Actor, need_actor, sha256, tx
+from server.app import Actor, need_actor, need_session, sha256, tx
 from server.materials import connect, status
 
 router = APIRouter(prefix="/api/admin")
@@ -241,6 +243,55 @@ def save_highlight(song_id: int, body: HighlightIn, a: Actor = Depends(need_acto
         c.execute("INSERT INTO sm.highlight_log (song_id, before, after, by_user) VALUES (%s, %s, %s, %s)",
                   (song_id, Jsonb(before) if before else None, Jsonb(after), a.label))
     return {"ok": True}
+
+
+
+# ── 하이라이트만 사이트에 반영 (2026-12-04) ──────────
+# 지도 계산 없이: 지금 공개 중인 판을 복사해 곡마다 highlight 만 sm.highlights 값으로 바꾸고 새 판으로 공개한다.
+# 좌표 · 무드 · 비슷한 곡은 그대로. 공개한 판은 지우지 않으므로 '버전 · 공개' 탭에서 되돌릴 수 있다.
+
+def _hl_diff(c):
+    cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+    if not cur:
+        raise HTTPException(404, "아직 공개한 버전이 없습니다.")
+    sid = cur["snapshot_id"]
+    d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()["data"]
+    hl = {r["song_id"]: {"type": r["type"], "video": r["video"], "start": r["start_s"], "end": r["end_s"]}
+          for r in c.execute("SELECT song_id, type, video, start_s, end_s FROM sm.highlights")}
+    changed = [s for s in d["songs"] if s["id"] in hl and s.get("highlight") != hl[s["id"]]]
+    return sid, d, hl, changed
+
+
+@router.get("/highlights/pending")
+def highlights_pending(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        sid, _, _, changed = _hl_diff(c)
+    return {"live_id": sid, "changed": [{"song_id": s["id"], "title": s["title"]} for s in changed]}
+
+
+@router.post("/publish-highlights")
+def highlights_apply(a: Actor = Depends(need_session)):
+    from server.snapshot import check as check_snapshot
+    with tx() as c:
+        c.execute("LOCK TABLE sm.publish_log IN SHARE ROW EXCLUSIVE MODE")   # 동시에 두 번 눌러도 한 번만
+        sid, d, hl, changed = _hl_diff(c)
+        if not changed:
+            return {"ok": True, "unchanged": True, "live_id": sid}
+        for s in changed:
+            s["highlight"] = hl[s["id"]]
+        d["version"]["source"] = f"{d['version'].get('source', '')} · 버전 {sid}에 하이라이트 {len(changed)}곡 반영"
+        errs = check_snapshot(d)
+        if errs:
+            raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
+        canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        note = f"버전 {sid}에 하이라이트만 반영: " + ", ".join(s["title"] for s in changed)
+        n = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (d["version"]["label"], note[:500], d["schema"], Jsonb(d), sha256(canon), len(d["songs"]), a.label)).fetchone()
+        c.execute("INSERT INTO sm.publish_log (snapshot_id, action, note, by_user) VALUES (%s, 'publish', %s, %s)",
+                  (n["id"], note[:500], a.label))
+    print(f"[highlights] 버전 {sid} → {n['id']} 하이라이트 {len(changed)}곡 반영 · {a.label}", flush=True)
+    return {"ok": True, "from": sid, "live_id": n["id"], "changed": [s["title"] for s in changed]}
 
 
 # ── 팬 묶음 ──────────────────────────────────────────
