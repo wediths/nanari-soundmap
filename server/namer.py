@@ -96,6 +96,16 @@ def brief(d: dict) -> str:
     return "\n\n".join(out)
 
 
+def _msg(e) -> str:
+    """API 오류 본문의 설명만 꺼낸다(키 · 요청 내용은 들어 있지 않음)"""
+    b = getattr(e, "body", None)
+    if isinstance(b, dict):
+        m = (b.get("error") or {}).get("message") if isinstance(b.get("error"), dict) else b.get("message")
+        if m:
+            return str(m)[:300]
+    return str(getattr(e, "message", "") or e)[:300]
+
+
 def suggest(d: dict, model: str) -> dict:
     if model not in MODEL_IDS:
         raise NamerError("고를 수 없는 모델입니다.")
@@ -109,9 +119,14 @@ def suggest(d: dict, model: str) -> dict:
               messages=[{"role": "user", "content": prompt}],
               output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}})
     try:
+        r = None
         if model in FALLBACK_OK:
-            r = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
-        else:
+            try:
+                r = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
+            except anthropic.BadRequestError as e:
+                # 거절 대비 기능(fallbacks)을 받지 않는 계정 · 모델이면 그 기능 없이 한 번 더
+                print(f"[namer] fallbacks 400, 없이 다시: {_msg(e)}", flush=True)
+        if r is None:
             r = client.messages.create(**kw)
     except anthropic.AuthenticationError:
         raise NamerError("API 키가 맞지 않습니다. 서버 .env 의 ANTHROPIC_API_KEY 를 확인합니다.")
@@ -122,7 +137,8 @@ def suggest(d: dict, model: str) -> dict:
     except anthropic.RateLimitError:
         raise NamerError("요청이 많아 잠시 막혔습니다. 조금 뒤 다시 누릅니다.")
     except anthropic.APIStatusError as e:
-        raise NamerError(f"추천 서버 오류입니다 ({e.status_code}).")
+        print(f"[namer] {model} {e.status_code}: {_msg(e)}", flush=True)
+        raise NamerError(f"추천 서버 오류입니다 ({e.status_code}): {_msg(e)}")
     except anthropic.APIConnectionError:
         raise NamerError("추천 서버에 연결하지 못했습니다.")
     if r.stop_reason == "refusal":
