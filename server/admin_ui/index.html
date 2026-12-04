@@ -90,7 +90,7 @@ tr.click{cursor:pointer}
 </div>
 <div id="app" class="hidden">
 <header><h1>NANARI SOUND MAP 관리</h1>
-<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 구간</button><button data-t="mat">곡 목록</button></nav>
+<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 구간</button><button data-t="mat">곡 목록</button><button data-t="stats">이용 기록</button></nav>
 <span class="who" id="who"></span><button class="b" id="logout">로그아웃</button></header>
 <main>
 
@@ -178,6 +178,19 @@ tr.click{cursor:pointer}
  <div class="card"><h2>지도 곡</h2><div class="row"><input id="matQ" placeholder="곡 이름 · 앨범으로 찾기" style="min-width:220px"></div>
   <table id="matTable" class="small" style="margin-top:8px"></table><div id="matPager"></div></div>
 </section>
+
+<section id="t-stats" class="hidden">
+ <div class="card"><h2>이용 기록</h2>
+  <div class="row"><select id="stDays"><option value="1">최근 1일</option><option value="7" selected>최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option></select>
+   <button class="b" id="stRe">새로 고침</button>
+   <span class="small mut">공개 지도(soundmap.nanari.today)에서 모읍니다. 방문은 브라우저 탭 하나를 한 번으로 셉니다. IP · 쿠키 · 기기 정보는 남기지 않습니다.</span></div>
+  <div id="stSum" style="margin-top:10px"></div></div>
+ <div class="two">
+  <div class="card"><h2>날짜별</h2><table id="stDaily" class="small"></table></div>
+  <div class="card"><h2>곡을 고른 경로 · 기기 · 듣기 앱</h2><div id="stMix" class="small"></div></div>
+ </div>
+ <div class="card"><h2>많이 고른 곡 (30곡까지)</h2><table id="stTop" class="small"></table></div>
+</section>
 </main>
 </div>
 <div id="tip"></div>
@@ -230,7 +243,7 @@ const title=id=>(S.songById[id]&&S.songById[id].title)||('곡 '+id);
 const songIdFrom=v=>{const m=String(v).match(/#(\d+)\s*$/);if(m)return +m[1];const s=S.songs.find(x=>x.title===String(v).trim());return s?s.song_id:null};
 
 /* ── 탭 ── */
-const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,shows:loadShows,mat:loadMat};
+const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,shows:loadShows,mat:loadMat,stats:loadStats};
 function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));history.replaceState(null,'','#'+t);loaders[t]()}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
@@ -712,6 +725,25 @@ function drawMat(){
   $('#matPager').innerHTML=pg.html;
 }
 PGR.mat=drawMat;$('#matQ').oninput=()=>{PG.mat=1;drawMat()};
+
+/* ── 이용 기록 ── */
+const VIA_KO={map:'지도에서 점 누름',label:'지도의 곡 이름표',near:'비슷한 곡 목록',search:'검색',list:'전체 곡 목록',mood:'무드 이름표',url:'주소로 바로 열기',chain:'이어 재생',other:'기타'};
+const SVC_KO={melon:'멜론',genie:'지니',bugs:'벅스',flo:'FLO',ytmusic:'YouTube Music',spotify:'Spotify',apple:'Apple Music'};
+const DEV_KO={m:'모바일',d:'데스크톱','?':'알 수 없음'};
+const pct=(a,b)=>b?Math.round(a*100/b)+'%':'-';
+async function loadStats(){
+  $('#stSum').textContent='불러오는 중';
+  let r;try{r=await api('GET','/api/admin/stats?days='+$('#stDays').value)}catch(x){$('#stSum').innerHTML='<div class="msg err">'+esc(x.message)+'</div>';return}
+  const t=r.total;
+  $('#stSum').innerHTML=`<div class="kv"><span class="mut">방문</span><span>${t.visits}회 (곡을 하나라도 고른 방문 ${t.visits_selecting}회, ${pct(t.visits_selecting,t.visits)})</span>
+   <span class="mut">곡 고르기</span><span>${t.selects}회</span><span class="mut">재생</span><span>${t.plays}회</span>
+   <span class="mut">다른 앱에서 듣기</span><span>창 열기 ${t.listen_opens}회 · 앱으로 이동 ${t.listens}회</span></div>`;
+  $('#stDaily').innerHTML='<tr><th>날짜</th><th>방문</th><th>곡 고르기</th><th>재생</th><th>앱으로 이동</th></tr>'+(r.daily.length?r.daily.map(d=>`<tr><td>${d.day}</td><td>${d.visits}</td><td>${d.selects}</td><td>${d.plays}</td><td>${d.listens}</td></tr>`).join(''):'<tr><td colspan="5" class="mut">기록 없음</td></tr>');
+  const blk=(h,rows,ko,key)=>{const sum=rows.reduce((a,x)=>a+x.n,0);return `<h3 style="margin:10px 0 4px;font-size:13px">${h}</h3><div class="pairs">`+(rows.length?rows.map(x=>`<div><span>${esc(ko[x[key]]||x[key])}</span><span>${x.n} (${pct(x.n,sum)})</span></div>`).join(''):'<div class="mut">기록 없음</div>')+'</div>'};
+  $('#stMix').innerHTML=blk('곡을 고른 경로',r.via,VIA_KO,'via')+blk('기기 (방문 기준)',r.dev,DEV_KO,'dev')+blk('듣기 앱',r.svc,SVC_KO,'svc');
+  $('#stTop').innerHTML='<tr><th>곡</th><th>고르기</th><th>재생</th><th>앱으로 이동</th></tr>'+(r.top.length?r.top.map(x=>`<tr><td>${esc(title(x.song_id))}</td><td>${x.selects}</td><td>${x.plays}</td><td>${x.listens}</td></tr>`).join(''):'<tr><td colspan="4" class="mut">기록 없음</td></tr>');
+}
+$('#stDays').onchange=loadStats;$('#stRe').onclick=loadStats;
 boot();
 </script>
 </body>

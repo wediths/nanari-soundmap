@@ -186,3 +186,18 @@ CREATE TABLE IF NOT EXISTS sm.app_state (
   updated_by text NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- 이용 기록 (2026-12-04): 이용자 화면의 곡 고르기 · 재생 · 다른 앱에서 듣기 등. 통계용.
+-- 개인을 알아볼 수 있는 값(IP · 브라우저 정보 · 쿠키)은 두지 않는다. sid 는 브라우저 탭마다 새로 만드는 임의 값.
+CREATE TABLE IF NOT EXISTS sm.events (
+  id          bigserial PRIMARY KEY,
+  at          timestamptz NOT NULL DEFAULT now(),
+  sid         text NOT NULL,                     -- 탭 하나(방문 한 번)
+  kind        text NOT NULL,                     -- visit / select / play / listen_open / listen
+  song_id     integer,                           -- 음악 DB song_id
+  via         text,                              -- select: map / label / near / search / list / mood / url / chain
+  svc         text,                              -- listen: melon / genie / bugs / flo / ytmusic / spotify / apple
+  dev         text,                              -- m(휴대폰 화면) / d(넓은 화면)
+  snapshot_id integer                            -- 그때 공개 중이던 판
+);
+CREATE INDEX IF NOT EXISTS events_at ON sm.events (at);

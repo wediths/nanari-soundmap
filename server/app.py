@@ -346,6 +346,7 @@ def admin_page():
 
 
 # 관리자 API (I4). app 의 인증 · DB 도구를 쓰므로 맨 끝에서 붙인다.
-from server import admin  # noqa: E402
+from server import admin, events  # noqa: E402
 
 app.include_router(admin.router)
+app.include_router(events.router)  # 이용 기록 받기 · 통계 (2026-12-04)

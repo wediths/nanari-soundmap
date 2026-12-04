@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { SONGS, HL, IDS, LINKS, MOOD, MOOD_L } from './data.js'
+import { track } from './track.js'
 
 /* ───────── 소리의 지형 ─────────
    DAY6의 곡 186개를 하나의 산맥으로 그린다.
@@ -388,7 +389,7 @@ const moodLabels = clKeys.map((k) => {
   el.querySelector('span').textContent = ids.length + '곡'
   el.setAttribute('aria-hidden', 'true')
   /* 무리 이름을 누르면 그 무리의 곡 하나를 무작위로 고름 (2026-12-04 요청). 키보드로는 곡 목록 보기에서 고를 수 있음 */
-  el.addEventListener('click', () => pickFromMood(k))
+  el.addEventListener('click', () => { via = 'mood'; pickFromMood(k) })
   labelsEl.appendChild(el)
   return { k, el, p: c, n: ids.length }
 }).sort((a, b) => b.n - a.n)
@@ -410,7 +411,7 @@ function rebuildSongLabels() {
     el.setAttribute('aria-hidden', 'true')
     el.className = 'slab' + (k === 0 ? ' on' : '')
     el.textContent = SONGS[j].t
-    el.addEventListener('click', () => choose(j))
+    el.addEventListener('click', () => { via = 'label'; choose(j) })
     labelsEl.appendChild(el)
     songLabels.push({ el, j })
   })
@@ -458,9 +459,12 @@ function viewFor(i) {
 
 /* ── 고르기 ── */
 const vis10 = (i) => SONGS[i].nb.filter(vis).slice(0, opt.nbN)
+let via = ''  /* 이용 기록: 이번 곡을 어디서 골랐는지 (choose 가 읽고 비움) */
 function choose(i, focusPanel = false) {
-  if (i === sel) return
+  if (i === sel) { via = ''; return }
   sel = i
+  if (i >= 0) track('select', { s: IDS[i], v: autoAdv ? 'chain' : via || 'other' })
+  via = ''
   hideHint()
   setListen(false)
   /* 직접 고르면 그 곡이 이어 재생의 기준 곡이 됨. 이어 재생으로 넘어갈 때는 기준 곡의 목록을 그대로 둠 */
@@ -525,7 +529,7 @@ function renderPanel(focus) {
     b.querySelector('i').style.background = songHex(j)
     b.querySelector('b').textContent = SONGS[j].t
     b.querySelector('small').textContent = MOOD[SONGS[j].cl][0] + ' · ' + SONGS[j].al
-    b.addEventListener('click', () => choose(j, true))
+    b.addEventListener('click', () => { via = 'near'; choose(j, true) })
     b.addEventListener('mouseenter', () => (hover = j))
     b.addEventListener('mouseleave', () => (hover = -1))
     li.appendChild(b)
@@ -582,7 +586,7 @@ function setListen(open, focusFirst = false) {
       lg.className = 'lp-logo'; lg.src = './logos/' + logo + '.png'; lg.alt = ''; lg.width = lg.height = 24
       a.appendChild(lg)
       a.setAttribute('aria-label', SONGS[sel].t + ', ' + name + '에서 듣기 (새 창)')
-      a.addEventListener('click', () => setListen(false))
+      a.addEventListener('click', () => { track('listen', { s: IDS[sel], svc: logo }); setListen(false) })
       li.appendChild(a)
       listenList.appendChild(li)
     })
@@ -593,7 +597,7 @@ function setListen(open, focusFirst = false) {
   listenBtn.setAttribute('aria-expanded', String(!listenPop.hidden))
 }
 /* 키보드로 열면(click의 detail 0) 첫 사이트에 초점 */
-listenBtn.addEventListener('click', (e) => setListen(listenPop.hidden, e.detail === 0))
+listenBtn.addEventListener('click', (e) => { if (listenPop.hidden && sel >= 0) track('listen_open', { s: IDS[sel] }); setListen(listenPop.hidden, e.detail === 0) })
 listenPop.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.stopPropagation(); setListen(false); listenBtn.focus() }
   if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
@@ -622,7 +626,7 @@ function search() {
     b.querySelector('i').style.background = songHex(i)
     b.querySelector('b').textContent = s.t
     b.querySelector('span').textContent = s.al
-    b.addEventListener('click', () => { q.value = ''; res.hidden = true; choose(i, true) })
+    b.addEventListener('click', () => { q.value = ''; res.hidden = true; via = 'search'; choose(i, true) })
     res.appendChild(b)
   })
 }
@@ -771,7 +775,7 @@ function renderList() {
       b.querySelector('b').textContent = SONGS[i].t
       b.querySelector('small').textContent = SONGS[i].al + ' · ' + SONGS[i].yr
       if (i === sel) b.setAttribute('aria-current', 'true')
-      b.addEventListener('click', () => { setList(false, false); choose(i, true) })
+      b.addEventListener('click', () => { setList(false, false); via = 'list'; choose(i, true) })
       li.appendChild(b)
       ul.appendChild(li)
     })
@@ -1042,7 +1046,7 @@ function setPlaying(on) {
   if (!on) preload()
 }
 playBtn.addEventListener('click', () => {
-  if (!playing && sel >= 0) chain = startChain(sel)
+  if (!playing && sel >= 0) { chain = startChain(sel); track('play', { s: IDS[sel] }) }
   setPlaying(!playing)
 })
 document.querySelectorAll('.v-x').forEach((b) => b.addEventListener('click', () => { setPlaying(false); playBtn.focus() }))
@@ -1140,7 +1144,7 @@ cv.addEventListener('pointerup', (e) => {
   if (moved > 6) return
   const r = cv.getBoundingClientRect()
   const i = pickAt(e.clientX - r.left, e.clientY - r.top)
-  if (i >= 0) choose(i)
+  if (i >= 0) { via = 'map'; choose(i) }
 })
 cv.addEventListener('pointermove', (e) => {
   if (e.pointerType !== 'mouse' || e.buttons) return
@@ -1354,7 +1358,7 @@ function openFromHash() {
   const i = songFromHash()
   if (i < 0) return false
   if (!vis(i)) { opt.solo = true; applyOpts() }
-  choose(i)
+  via = 'url'; choose(i)
   return true
 }
 addEventListener('hashchange', () => {
