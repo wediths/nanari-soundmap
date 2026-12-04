@@ -1,6 +1,8 @@
 /* 지도 데이터: 서버 API(/api/map)에서 받고, 실패하면 함께 올린 정적 사본(./map.json)을 씀 (ID-06, ID-26).
    main.js 가 읽는 모양(SONGS · HL · IDS · LINKS · MOOD · MOOD_L)으로 바꿔 채운 뒤 main.js 를 연다(entry.js). */
 
+import { moodColors } from './palette.js'
+
 /* 빌드 때 정함: esbuild --define:__MAP_API__='"https://…/api/map"' */
 const API = typeof __MAP_API__ !== 'undefined' ? __MAP_API__ : 'https://soundmap-api.nanari.today/api/map'
 const API_WAIT = 6000
@@ -35,8 +37,10 @@ const HL_LEN = 30  // 끝이 없으면 시작 + 30초 (BD-71)
 function fill(d) {
   if (!d || !Array.isArray(d.songs) || !Array.isArray(d.clusters) || !d.songs.length) throw new Error('지도 데이터 형식이 맞지 않음')
   for (const c of d.clusters) {
-    MOOD[c.id] = [c.name, c.color_dark || c.color]
-    MOOD_L[c.id] = c.color
+    /* 무드 최대 16개(A~P) 대비: 색을 아직 정하지 않았거나 어두운 화면 색이 없으면 palette.js의 표로 채움 */
+    const [light, dark] = moodColors(c.id, c.color, c.color_dark)
+    MOOD[c.id] = [c.name, dark]
+    MOOD_L[c.id] = light
   }
   const idx = new Map(d.songs.map((s, i) => [s.id, i]))
   for (const s of d.songs) {

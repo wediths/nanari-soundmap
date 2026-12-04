@@ -21,6 +21,10 @@ from .materials import first_setlist_source, load
 from .snapshot import SCHEMA, check as check_snapshot
 
 LETTERS = "ABCDEFGHIJKL"
+# 새 무드의 기본색(밝은 화면): 이용자 화면 web/src/palette.js 의 16색 표와 같은 값 (2026-12-04)
+# 어두운 화면 색은 비워 두면 이용자 화면이 표에서 짝을 찾아 채움
+PALETTE = dict(zip("ABCDEFGHIJKLMNOP", ["#6541f2", "#ff4242", "#ff9200", "#008dcf", "#00bf40", "#e846cd", "#9c5800", "#ff9b61",
+                                        "#48ad00", "#878a93", "#6c3a7e", "#04707c", "#827f00", "#e26b1b", "#786107", "#7885f8"]))
 N_NEAR = 10
 BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS)]
 NUM_KEYS = {"mix": (0, 100), "k": (2, 12), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
@@ -192,7 +196,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     for let in sorted(n):
         # 기준 판 무리와 겹치는 곡이 있을 때만 이름 · 색을 이어 받음
         o = bcl.get(let) if kept.get(let, (0,))[0] > 0 else None
-        o = o or {"name": "이름 정하기 전", "color_note": "", "color": "#9a9a9a", "color_dark": None}
+        o = o or {"name": "이름 정하기 전", "color_note": "", "color": PALETTE.get(let, "#9a9a9a"), "color_dark": None}
         clusters.append({"id": let, "name": o["name"], "color_note": o.get("color_note", ""), "color": o["color"],
                          "color_dark": o.get("color_dark"), "n": n[let],
                          "n_edge": sum(1 for s in songs if s["cluster"] == let and s["edge"])})
@@ -283,7 +287,7 @@ def preview(c, st: dict, base: dict | None) -> dict:
         o = bcl.get(let) if k > 0 else None
         clusters.append({"id": let, "n": n[let], "n_edge": sum(1 for s in songs if s["cluster"] == let and s["edge"]),
                          "kept": k if base else None, "name": o["name"] if o else "이름 정하기 전",
-                         "color": o["color"] if o else "#9a9a9a", "needs_name": bool(base) and k * 2 < n[let]})
+                         "color": o["color"] if o else PALETTE.get(let, "#9a9a9a"), "needs_name": bool(base) and k * 2 < n[let]})
     common = [s for s in songs if s["id"] in B]
     ov = [len(set(s["near"]) & set(B[s["id"]]["near"])) for s in common]
     return {"clusters": clusters, "songs": songs,
