@@ -471,7 +471,13 @@ async function openSnap(id){
    <div class="row" style="margin-top:8px"><button class="b" id="relabel">이름 · 색만 바꿔 새 버전 만들기</button></div>
    <h3>공개</h3>${id===S.liveId?'<p class="mut small">지금 공개 중인 버전입니다.</p>':
    `<input id="pubNote" placeholder="공개 메모 (선택)" style="width:100%;margin-bottom:6px"><button class="b d" id="pub">이 버전 공개</button>${S.me.via!=='session'?'<p class="small warn">공개는 브라우저에서 로그인한 경우에만 할 수 있습니다.</p>':''}`}
+   ${id!==S.liveId&&!(snapRows.find(x=>x.id===id)||{}).last_published_at?`<h3>버전 지우기</h3><p class="small mut" style="margin:0 0 6px">공개한 적 없는 시안이라 지울 수 있습니다. 지우면 되돌릴 수 없습니다.</p><button class="b" id="delSnap" style="color:#b3261e;border-color:#e3b4b0">버전 ${id} 지우기</button>`:`<p class="small mut" style="margin-top:14px">공개한 적 있는 버전은 되돌리기용으로 보관하므로 지울 수 없습니다.</p>`}
    <div id="snapMsg"></div>`;
+  const ds=$('#delSnap');if(ds)ds.onclick=async()=>{
+    if(!confirm(`버전 ${id} (${d.version.label})을 지웁니다. 지운 버전은 되돌릴 수 없습니다. 계속할까요?`))return;
+    try{await api('DELETE','/api/snapshots/'+id);snapSel=null;if(SUG&&SUG.snap===id){SUG=null;sugPill()}
+      await loadSnaps();$('#snapDetail').innerHTML=`<div class="msg">버전 ${id}을 지웠습니다.</div>`}
+    catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
   setupSuggest(id);
   $('#relabel').onclick=async()=>{
     const cl=$$('#clEdit tr[data-c]').map(t=>({id:t.dataset.c,name:t.querySelector('.nm').value.trim(),color:t.querySelector('.co').value,color_note:t.querySelector('.cn').value.trim(),color_dark:(d.clusters.find(c=>c.id===t.dataset.c)||{}).color_dark||null}));

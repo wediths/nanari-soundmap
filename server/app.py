@@ -11,7 +11,7 @@
 
 규칙 (nanari-sim 과 같음)
 - PUT · DELETE 는 쓰지 않는다. 모든 쓰기는 POST.
-- 판은 지우지 않고 내용도 바꾸지 않는다(ID-11). 고칠 것이 있으면 새 판을 올린다.
+- 판 내용은 바꾸지 않는다(ID-11). 고칠 것이 있으면 새 판을 올린다. 공개한 판은 지우지 않고, 공개한 적 없는 시안만 지울 수 있다(2026-12-04).
 - 공개 · 되돌리기는 브라우저 로그인으로만. Claude 토큰은 올리기 · 조회까지.
 """
 from __future__ import annotations
@@ -277,6 +277,25 @@ async def upload_snapshot(request: Request, a: Actor = Depends(need_actor)):
                       (d["version"]["label"], note, d["schema"], Jsonb(d), h, len(d["songs"]), a.label)).fetchone()
     return {"id": r["id"], "created_at": r["created_at"], "song_count": len(d["songs"]),
             "same_as": same["id"] if same else None}
+
+
+@app.delete("/api/snapshots/{sid}")
+def delete_snapshot(sid: int, a: Actor = Depends(need_session)):
+    """공개한 적 없는 시안 버전만 지운다(ID-11: 공개한 판은 모두 보관). 되돌릴 수 없다.
+    계산 기록(compute_runs)은 남기고 그 버전을 가리키던 칸만 비운다."""
+    with tx() as c:
+        r = c.execute("SELECT id, label FROM sm.snapshots WHERE id = %s FOR UPDATE", (sid,)).fetchone()
+        if not r:
+            raise HTTPException(404, "없는 버전입니다.")
+        if c.execute("SELECT 1 FROM sm.publish_log WHERE snapshot_id = %s LIMIT 1", (sid,)).fetchone():
+            raise HTTPException(409, "공개한 적 있는 버전은 되돌리기용으로 보관하므로 지울 수 없습니다.")
+        if c.execute("SELECT 1 FROM sm.compute_runs WHERE status = 'running' AND align_to = %s LIMIT 1", (sid,)).fetchone():
+            raise HTTPException(409, "이 버전에 맞춰 계산 중인 시안이 있습니다. 끝난 뒤 지웁니다.")
+        c.execute("UPDATE sm.compute_runs SET snapshot_id = NULL WHERE snapshot_id = %s", (sid,))
+        c.execute("UPDATE sm.compute_runs SET align_to = NULL WHERE align_to = %s", (sid,))
+        c.execute("DELETE FROM sm.snapshots WHERE id = %s", (sid,))
+    print(f"[snapshot] 버전 {sid} ({r['label']}) 삭제 · {a.label}", flush=True)
+    return {"ok": True, "deleted": sid}
 
 
 class PublishIn(BaseModel):
