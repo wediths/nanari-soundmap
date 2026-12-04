@@ -225,8 +225,11 @@ def save_highlight(song_id: int, body: HighlightIn, a: Actor = Depends(need_acto
     if body.end_s is not None and body.end_s <= body.start_s:
         raise HTTPException(422, "끝 시각은 시작보다 뒤여야 합니다.")
     with tx() as c:
-        if not c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (song_id,)).fetchone():
-            raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
+        on_map = c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (song_id,)).fetchone()
+    if not on_map:
+        from server.newsongs import _candidate
+        _candidate(song_id)          # 추가 후보 곡이면 지도에 넣기 전에 하이라이트를 먼저 넣을 수 있음
+    with tx() as c:
         before = c.execute("SELECT type, source, video, start_s, end_s FROM sm.highlights WHERE song_id = %s", (song_id,)).fetchone()
         after = body.model_dump()
         if before == after:
