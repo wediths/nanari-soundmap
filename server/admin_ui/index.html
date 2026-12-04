@@ -35,6 +35,10 @@ th{font-size:12px;color:var(--mut);font-weight:600;white-space:nowrap}
 tr.sel td{background:#eef1ff}
 tr.on td{background:#f3f8f1}
 tr.click{cursor:pointer}
+.spin{display:inline-block;width:12px;height:12px;margin-right:6px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#sugPill{position:fixed;right:16px;bottom:16px;z-index:50;display:none;align-items:center;gap:2px;padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:#1d1d1f;color:#fff;font:inherit;font-size:13px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+#sugPill.done{background:#1f7a3f}#sugPill.error{background:#b3261e}
 .pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eee;white-space:nowrap}
 .pill.live{background:var(--ok);color:#fff}
 .pill.w{background:#fde8e6;color:var(--warn)}
@@ -478,8 +482,46 @@ async function openSnap(id){
       $('#snapMsg').innerHTML=`<div class="msg">${r.action==='rollback'?'예전에 공개했던 버전으로 되돌렸습니다.':'공개했습니다.'}</div>`;tuneReady=false}
     catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
 }
-/* 무드 이름 · 색 방향 추천 (Claude API). 결과는 칸만 채우고 저장하지 않는다 */
-let namerInfo=null;
+/* 무드 이름 · 색 방향 추천 (Claude API). 결과는 칸만 채우고 저장하지 않는다.
+   진행 상태는 화면 오른쪽 아래 표시와 탭 제목에도 띄워, 다른 탭 · 다른 버전을 보는 동안에도 보이게 한다.
+   다른 곳을 보다 끝나면 결과를 들고 있다가 그 버전을 열 때(또는 표시를 누를 때) 채운다. */
+let namerInfo=null,SUG=null;  // SUG: {snap, model, t0, status: running|done|error, result, error, applied}
+const TITLE0=document.title;
+const secs=t=>Math.round((Date.now()-t)/1000);
+const modelLabel=id=>((namerInfo&&namerInfo.models.find(m=>m.id===id))||{label:id}).label.replace(/ \(.*/,'');
+function sugPill(){
+  let p=$('#sugPill');
+  if(!p){p=document.createElement('button');p.id='sugPill';p.type='button';document.body.appendChild(p);
+    p.onclick=async()=>{if(!SUG)return;if(SUG.status==='running'||SUG.status==='done'){await openSnap(SUG.snap);$('#sugBar')&&$('#sugBar').scrollIntoView({block:'center'})}
+      if(SUG.status!=='running'){SUG=null;sugPill()}}}
+  if(!SUG){p.style.display='none';document.title=TITLE0;return}
+  p.style.display='flex';p.className=SUG.status;
+  p.innerHTML=SUG.status==='running'?`<span class="spin"></span>버전 ${SUG.snap} 무드 추천 중 · ${modelLabel(SUG.model)} · ${secs(SUG.t0)}초`
+    :SUG.status==='done'?(SUG.applied?`버전 ${SUG.snap} 추천을 채웠습니다 · 닫기`:`버전 ${SUG.snap} 추천이 끝났습니다 · 눌러서 보기`)
+    :`버전 ${SUG.snap} 추천 실패 · 닫기`;
+  document.title=SUG.status==='running'?`(추천 중 ${secs(SUG.t0)}초) `+TITLE0:SUG.status==='done'&&!SUG.applied?'(추천 완료) '+TITLE0:TITLE0;
+}
+function sugButton(){
+  const go=$('#sugGo'),sel=$('#sugModel'),msg=$('#sugMsg');if(!go)return;
+  const mine=SUG&&SUG.snap===snapSel,busy=!!(SUG&&SUG.status==='running');
+  go.disabled=busy||!(namerInfo&&namerInfo.enabled);sel.disabled=busy;
+  go.innerHTML=busy&&mine?`<span class="spin"></span>추천받는 중 · ${secs(SUG.t0)}초`:'이름 · 색 방향 추천받기';
+  if(busy){msg.className='small';msg.textContent=mine?`${modelLabel(SUG.model)}가 무드를 살펴보는 중입니다. 보통 30초~2분 걸리며, 다른 탭을 봐도 계속 진행됩니다.`:`버전 ${SUG.snap}의 추천이 진행 중이라 끝난 뒤 누를 수 있습니다.`}
+}
+let sugBefore=null;
+function applySug(){
+  if(!SUG||SUG.status!=='done'||SUG.snap!==snapSel||!$('#clEdit')||$('#t-snaps').classList.contains('hidden'))return;
+  sugBefore=Object.fromEntries($$('#clEdit tr[data-c]').map(t=>[t.dataset.c,{nm:t.querySelector('.nm').value,cn:t.querySelector('.cn').value}]));
+  let n=0;
+  for(const m of SUG.result.moods){const t=$(`#clEdit tr[data-c="${m.id}"]`);if(!t)continue;n++;
+    const nm=t.querySelector('.nm'),cn=t.querySelector('.cn');
+    if(m.name&&!m.keep){nm.value=m.name;nm.style.background='#fff6d6'}
+    if(m.color_note){cn.value=m.color_note;cn.style.background='#fff6d6'}
+    t.querySelector('.sug').textContent=(m.keep?'지금 이름 유지 추천. ':'')+m.reason}
+  $('#sugUndo').classList.remove('hidden');
+  const msg=$('#sugMsg');msg.textContent=`무드 ${n}개 추천을 채웠습니다 (${SUG.result.model}, ${SUG.took}초). 노란 칸이 바뀐 곳입니다.`;msg.className='small ok';
+  SUG.applied=true;sugPill();sugButton();
+}
 async function setupSuggest(id){
   const sel=$('#sugModel'),go=$('#sugGo'),msg=$('#sugMsg'),undo=$('#sugUndo');
   try{namerInfo=namerInfo||await api('GET','/api/admin/namer')}catch(e){msg.textContent=e.message;msg.className='small warn';go.disabled=true;return}
@@ -487,29 +529,25 @@ async function setupSuggest(id){
   sel.innerHTML=namerInfo.models.map(m=>`<option value="${esc(m.id)}"${m.id===keep?' selected':''}>${esc(m.label)}</option>`).join('');
   if(!namerInfo.enabled){go.disabled=true;msg.textContent='서버에 ANTHROPIC_API_KEY가 없어 추천 기능이 꺼져 있습니다.';msg.className='small warn';return}
   sel.onchange=()=>localStorage.setItem('sm-namer-model',sel.value);
-  let before=null;
-  undo.onclick=()=>{if(!before)return;for(const [cid,v] of Object.entries(before)){const t=$(`#clEdit tr[data-c="${cid}"]`);if(!t)continue;
+  sugBefore=null;
+  undo.onclick=()=>{if(!sugBefore)return;for(const [cid,v] of Object.entries(sugBefore)){const t=$(`#clEdit tr[data-c="${cid}"]`);if(!t)continue;
       t.querySelector('.nm').value=v.nm;t.querySelector('.cn').value=v.cn;t.querySelector('.sug').textContent='';t.querySelectorAll('.nm,.cn').forEach(x=>x.style.background='')}
-    before=null;undo.classList.add('hidden');msg.textContent='추천 전으로 되돌렸습니다.';msg.className='small ok'};
+    sugBefore=null;undo.classList.add('hidden');msg.textContent='추천 전으로 되돌렸습니다.';msg.className='small ok'};
   go.onclick=async()=>{
-    go.disabled=sel.disabled=true;msg.className='small';const t0=Date.now();
+    if(SUG&&SUG.status==='running')return;
+    SUG={snap:id,model:sel.value,t0:Date.now(),status:'running'};sugPill();sugButton();
+    const tick=setInterval(()=>{sugPill();sugButton()},1000);
     try{
-      const j=await api('POST',`/api/admin/snapshots/${id}/suggest-names`,{model:sel.value});let r;
-      while(true){msg.textContent=`추천받는 중입니다 · ${Math.round((Date.now()-t0)/1000)}초`;await new Promise(f=>setTimeout(f,2000));
-        if(snapSel!==id)return;r=await api('GET','/api/admin/suggest-names/'+j.job);if(r.status!=='running')break}
+      const j=await api('POST',`/api/admin/snapshots/${id}/suggest-names`,{model:SUG.model});let r;
+      while(true){await new Promise(f=>setTimeout(f,2000));r=await api('GET','/api/admin/suggest-names/'+j.job);if(r.status!=='running')break}
       if(r.status!=='done')throw new Error(r.error||'추천하지 못했습니다.');
-      before=before||Object.fromEntries($$('#clEdit tr[data-c]').map(t=>[t.dataset.c,{nm:t.querySelector('.nm').value,cn:t.querySelector('.cn').value}]));
-      let n=0;
-      for(const m of r.result.moods){const t=$(`#clEdit tr[data-c="${m.id}"]`);if(!t)continue;n++;
-        const nm=t.querySelector('.nm'),cn=t.querySelector('.cn');
-        if(m.name&&!m.keep){nm.value=m.name;nm.style.background='#fff6d6'}
-        if(m.color_note){cn.value=m.color_note;cn.style.background='#fff6d6'}
-        t.querySelector('.sug').textContent=(m.keep?'지금 이름 유지 추천. ':'')+m.reason}
-      undo.classList.remove('hidden');
-      msg.textContent=`무드 ${n}개 추천을 채웠습니다 (${r.result.model}, ${Math.round((Date.now()-t0)/1000)}초). 노란 칸이 바뀐 곳입니다.`;msg.className='small ok';
-    }catch(e){msg.textContent=e.message;msg.className='small warn'}
-    finally{go.disabled=sel.disabled=false}
+      Object.assign(SUG,{status:'done',result:r.result,took:secs(SUG.t0),applied:false});
+    }catch(e){Object.assign(SUG,{status:'error',error:e.message});if(snapSel===SUG.snap&&$('#sugMsg')){$('#sugMsg').textContent=e.message;$('#sugMsg').className='small warn'}}
+    finally{clearInterval(tick);sugPill();sugButton();applySug()}
   };
+  sugButton();
+  if(SUG&&SUG.snap===id&&SUG.status==='done')applySug();  // 표를 새로 그렸으면 다시 채운다(닫기 전까지)
+  else if(SUG&&SUG.snap===id&&SUG.status==='error'){msg.textContent=SUG.error;msg.className='small warn'}
 }
 function summaryHtml(sm){
   const li=a=>a&&a.length?a.length:0;
