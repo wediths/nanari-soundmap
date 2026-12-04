@@ -232,7 +232,7 @@ function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classLi
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
 
 /* ── 지도 조정 ── */
-const MAIN=[['mix','소리 반영 비율 (%) · 나머지는 가사',0,100,1],['k','무드 개수',2,10,1],['cb','비슷한 곡을 같은 무드에서 고르는 정도',0,3,0.1],
+const MAIN=[['mix','소리 반영 비율 (%) · 나머지는 가사',0,100,1],['k','무드 개수',2,12,1],['cb','비슷한 곡을 같은 무드에서 고르는 정도',0,3,0.1],
  ['near_pct','비슷한 곡 거리 기준 (전체 곡 쌍 중 가까운 %)',1,30,1],['near_min','비슷한 곡 최소 개수',0,10,1],['edge_pct','경계 곡 기준 (전체 곡 쌍 중 가까운 %)',5,50,1]];
 const DEF={near_pct:5,near_min:3,edge_pct:25};
 const dv=(o,k)=>o&&o[k]!=null?o[k]:DEF[k];

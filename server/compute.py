@@ -20,10 +20,10 @@ from . import simdb
 from .materials import first_setlist_source, load
 from .snapshot import SCHEMA, check as check_snapshot
 
-LETTERS = "ABCDEFGHIJ"
+LETTERS = "ABCDEFGHIJKL"
 N_NEAR = 10
 BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS)]
-NUM_KEYS = {"mix": (0, 100), "k": (2, 10), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
+NUM_KEYS = {"mix": (0, 100), "k": (2, 12), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
             "pinw": (0, 10), "apw": (0, 10)}
 # 없어도 되는 값(빠지면 기본값). 비슷한 곡 거리 기준 · 경계 곡 기준 (2026-12-04)
 OPT_KEYS = {"near_pct": (1, 50), "near_min": (0, 10), "edge_pct": (5, 50)}

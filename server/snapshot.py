@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 SCHEMA = "soundmap.snapshot/1"
-LETTERS = set("ABCDEFGHIJ")
+LETTERS = set("ABCDEFGHIJKL")  # 무드 최대 12개 (2026-12-04)
 SITES = {"melon", "genie", "bugs", "flo", "ytmusic", "spotify", "apple"}
 
 
