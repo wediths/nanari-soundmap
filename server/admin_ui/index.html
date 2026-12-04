@@ -111,8 +111,8 @@ tr.click{cursor:pointer}
    <datalist id="songList"></datalist>
   </div>
   <div class="card"><h2>미리보기</h2>
-   <p class="hint">위치는 지금 공개 중인 지도 그대로, 색은 바꾼 설정의 무드입니다. 마름모는 무드가 바뀐 곡입니다. 3D는 끌어서 돌리고, 휠로 확대합니다.</p>
-   <div class="row" style="margin-bottom:8px"><span class="seg" id="viewSeg"><button data-v="3d" class="on">3D 공간</button><button data-v="2d">2D 지도</button></span><input id="mapQ" list="songList" placeholder="곡 이름으로 찾기" style="flex:1;min-width:160px"><span class="small mut" id="mapQn"></span><button class="b" id="mapClear">선택 해제</button></div>
+   <p class="hint">위치는 지금 공개 중인 지도 그대로, 색은 바꾼 설정의 무드입니다. 마름모는 무드가 바뀐 곡입니다. 3D는 끌어서 돌리고, 휠로 확대합니다. <b>경계 곡 보기</b>를 켜면 경계 곡에 회색 네모 테두리가 붙습니다.</p>
+   <div class="row" style="margin-bottom:8px"><span class="seg" id="viewSeg"><button data-v="3d" class="on">3D 공간</button><button data-v="2d">2D 지도</button></span><input id="mapQ" list="songList" placeholder="곡 이름으로 찾기" style="flex:1;min-width:160px"><span class="small mut" id="mapQn"></span><button class="b" id="edgeT" aria-pressed="false">경계 곡 보기</button><button class="b" id="mapClear">선택 해제</button></div>
    <div class="mapbox"><div id="map"></div></div>
   </div>
   <div class="side-r">
@@ -190,7 +190,7 @@ async function api(method,path,body){
 function errText(d){const x=d&&d.detail!==undefined?d.detail:d;if(typeof x==='string')return x;if(x&&x.errors)return (x.message||'')+'\n'+x.errors.join('\n');if(Array.isArray(x))return x.map(e=>e.msg).join('\n');return JSON.stringify(x)}
 const fmt=t=>t?new Date(t).toLocaleString('ko-KR',{year:'2-digit',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
 
-const S={me:null,songs:[],songById:{},live:null,liveId:null,settings:[],cur:null,loaded:null,prev:null,sel:null,match:[]};
+const S={me:null,songs:[],songById:{},live:null,liveId:null,settings:[],cur:null,loaded:null,prev:null,sel:null,match:[],edge:false};
 
 /* ── 페이지 나누기 ── */
 const PG={},PGR={};
@@ -305,7 +305,6 @@ function renderPreview(){
    <p class="small mut" style="margin:4px 0 0">비슷한 곡: ${esc(sm.near_rule||'')}<br>경계 곡: ${esc(sm.edge_rule||'')}. 무드 이름은 경계 곡을 빼고 보면 공통점이 잘 보입니다.</p>
    <p class="small ${sm.coords_kept?'ok':'mut'}">${sm.coords_kept?'공개 중인 지도와 설정 · 데이터가 같습니다. 시안을 만들면 곡 위치도 그대로입니다.':(sm.same_as_base_setting?'설정은 같지만 계산 데이터(세트리스트 등)가 바뀌었습니다.':'설정이 다릅니다.')+' 시안을 만들면 곡 위치를 새로 계산해 지금 지도 방향에 맞춥니다(30초 안팎).'}</p>`;
   if(S.mood&&!r.clusters.some(c=>c.id===S.mood))S.mood=null;
-  const EW={far:'무드 안 곡들과 멂',closer_other:'다른 무드와 더 가까움'};
   $('#clTable').innerHTML='<tr><th>무드</th><th>곡 수</th><th>경계 곡</th><th>이전과 같은 곡</th></tr>'+r.clusters.map(c=>{const on=S.mood===c.id;
     const list=on?r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>(a.edge-b.edge)||title(a.id).localeCompare(title(b.id),'ko')).map(s=>{const was=L[s.id]&&L[s.id].cluster!==s.cluster?` <span class="mut">${L[s.id].cluster}에서 옴</span>`:'';const ed=s.edge?` <span class="warn">경계 · ${EW[s.edge_why]||''}</span>`:'';return `<div class="click" data-song="${s.id}">${esc(title(s.id))}${ed}${was}</div>`}).join(''):'';
     return `<tr class="click${on?' on':''}" data-cl="${esc(c.id)}"><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.n_edge??'-'}</td><td>${c.kept??'-'}</td></tr>${on?`<tr><td colspan="4"><div class="list">${list}</div></td></tr>`:''}`}).join('');
@@ -339,8 +338,10 @@ function findSongs(){
 }
 $('#mapQ').oninput=findSongs;
 $('#mapQ').onkeydown=e=>{if(e.key==='Enter'&&S.match.length){pick(S.match[0])}};
+$('#edgeT').onclick=e=>{S.edge=!S.edge;e.target.setAttribute('aria-pressed',String(S.edge));e.target.classList.toggle('p',S.edge);drawMap()};
 $('#mapClear').onclick=()=>{$('#mapQ').value='';S.match=[];S.sel=null;if(S.mood){S.mood=null;renderPreview()}$('#mapQn').textContent='';drawMap();detail(null)};
 
+const EW={far:'무드 안 곡들과 멂',closer_other:'다른 무드와 더 가까움'};
 /* 지도: 지금 공개 중인 곡 위치(3D 공간 또는 이용자 화면의 2D 지도)에 미리보기 무드 색. 예전 작업판과 같은 Plotly 차트 */
 let view='3d';
 $('#viewSeg').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;view=b.dataset.v;$$('#viewSeg button').forEach(x=>x.classList.toggle('on',x===b));Plotly.purge('map');drawMap()};
@@ -355,7 +356,7 @@ function drawMap(){
   const dim=S.match.length>0||!!S.mood,mset=new Set(S.match),lit=s=>mset.has(s.id)||(S.mood&&clOf(s)===S.mood);
   const tr={type:is3?'scatter3d':'scatter',mode:'markers',customdata:songs.map(s=>s.id),
     x:songs.map(s=>P(s)[0]),y:songs.map(s=>P(s)[1]),
-    text:songs.map(s=>{const q=pv[s.id];return `<b>${esc(title(s.id))}</b><br>무드 ${s.cluster}${q&&q.cluster!==s.cluster?' → '+q.cluster:''}`}),
+    text:songs.map(s=>{const q=pv[s.id];return `<b>${esc(title(s.id))}</b><br>무드 ${s.cluster}${q&&q.cluster!==s.cluster?' → '+q.cluster:''}${q&&q.edge?'<br>경계 곡 · '+(EW[q.edge_why]||''):''}`}),
     hovertemplate:'%{text}<extra></extra>',
     marker:{size:songs.map(s=>(is3?4:7)+s.size*(is3?1.1:1.6)),
       color:songs.map(s=>{const c=(pv[s.id]?col[clOf(s)]:lcol[s.cluster])||'#999999';return rgba(c,dim&&!lit(s)?.12:.9)}),
@@ -364,6 +365,8 @@ function drawMap(){
   if(is3)tr.z=songs.map(s=>P(s)[2]);
   const traces=[tr],byId=Object.fromEntries(songs.map(s=>[s.id,s]));
   const pt=(ids,extra)=>{const t={type:is3?'scatter3d':'scatter',x:ids.map(i=>P(byId[i])[0]),y:ids.map(i=>P(byId[i])[1]),hoverinfo:'skip',...extra};if(is3)t.z=ids.map(i=>P(byId[i])[2]);return t};
+  if(S.edge&&S.prev){const ed=S.prev.songs.filter(x=>x.edge&&byId[x.id]&&(!S.mood||x.cluster===S.mood)).map(x=>x.id);
+    if(ed.length)traces.push(pt(ed,{mode:'markers',marker:{size:is3?10:17,color:'rgba(0,0,0,0)',symbol:'square-open',line:{width:2,color:'#6b6b6b'}}}))}
   if(S.match.length)traces.push(pt(S.match.filter(i=>byId[i]),{mode:'markers+text',text:S.match.filter(i=>byId[i]).map(title),textposition:'top center',textfont:{size:12,color:'#1d1d1f'},
     marker:{size:is3?11:18,color:'rgba(0,0,0,0)',symbol:'circle-open',line:{width:3,color:'#ff6a00'}}}));
   if(S.sel&&byId[S.sel]){
@@ -395,8 +398,9 @@ function detail(id){
   const L=liveMap()[id],q=S.prev.songs.find(s=>s.id===id);if(!q){box.innerHTML='';return}
   const before=L?L.near:[],same=new Set(before);
   box.innerHTML=`<button class="x close" data-close>닫기</button><h2 style="padding-right:40px;margin:0 0 2px">${esc(title(id))}</h2><span class="mut">무드 ${L?L.cluster:'-'} → ${q.cluster} · 섞이는 무드 ${q.mix.with} (${q.mix.ratio})</span>
-   <div class="row" style="align-items:start;margin-top:6px"><div style="flex:1"><div class="mut">지금 비슷한 곡</div>${before.map(n=>`<div class="click" data-song="${n}">${esc(title(n))}</div>`).join('')}</div>
-   <div style="flex:1"><div class="mut">바꾼 설정의 비슷한 곡 <span class="warn">(빨간색은 새로 들어온 곡)</span></div>${q.near.map(n=>`<div class="click ${same.has(n)?'':'warn'}" data-song="${n}">${esc(title(n))}</div>`).join('')}</div></div>`;
+   ${q.edge?`<div class="warn" style="margin-top:4px">경계 곡 · ${EW[q.edge_why]||''}. 무드 이름을 정할 때는 빼고 보는 편이 좋습니다.</div>`:''}
+   <div class="row" style="align-items:start;margin-top:6px"><div style="flex:1"><div class="mut">지금 비슷한 곡 ${before.length}곡</div>${before.map(n=>`<div class="click" data-song="${n}">${esc(title(n))}</div>`).join('')}</div>
+   <div style="flex:1"><div class="mut">바꾼 설정의 비슷한 곡 ${q.near.length}곡 <span class="warn">(빨간색은 새로 들어온 곡)</span></div>${q.near.map(n=>`<div class="click ${same.has(n)?'':'warn'}" data-song="${n}">${esc(title(n))}</div>`).join('')}</div></div>`;
 }
 $('#songDetail').onclick=e=>{if(e.target.closest('[data-close]')){S.sel=null;drawMap();detail(null);return}const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
 
