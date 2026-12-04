@@ -5,6 +5,8 @@
   docker compose exec soundmap-api python tools/manage.py stats               # 판 수 · 공개 중인 판
   docker compose exec soundmap-api python tools/manage.py migrate             # db/schema.sql 다시 적용(새 표만 더함)
   docker compose exec soundmap-api python tools/manage.py seed-shows          # 처음 셀 공연 목록(엑셀 24개) 넣기. 이미 있으면 그대로
+  docker compose exec -T soundmap-api python tools/manage.py add-snapshot [--colors tools/design_colors.json] [메모] < 판.json
+                                                                              # 판 하나 넣기(공개는 관리자 화면에서). --colors: 무리 색을 그 값으로
 """
 import base64
 import getpass
@@ -79,7 +81,36 @@ def seed_shows():
     print(f"셀 공연 {n}개를 넣었습니다(전체 {len(d['shows'])}개 중 새로 넣은 수).")
 
 
+def add_snapshot(args):
+    import json
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/..")
+    from psycopg.types.json import Jsonb
+    from server.snapshot import check
+    colors = None
+    if args and args[0] == "--colors":
+        colors = json.load(open(args[1], encoding="utf-8")); args = args[2:]
+    note = " ".join(args) or "manage.py add-snapshot"
+    d = json.loads(sys.stdin.buffer.read())
+    if colors:
+        for c in d["clusters"]:
+            c["color"] = colors["color"][c["id"]]
+            c["color_dark"] = colors["color_dark"][c["id"]]
+        d["version"]["source"] = d["version"].get("source", "") + " · 무리 색: 디자인 최종(ID-24)"
+        note += " · 디자인 무리 색"
+    errs = check(d)
+    if errs:
+        sys.exit("공개본 형식이 맞지 않습니다: " + "; ".join(errs[:10]))
+    canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    with conn() as c:
+        sid = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                           VALUES (%s, %s, %s, %s, %s, %s, 'manage.py') RETURNING id""",
+                        (d["version"]["label"], note[:500], d["schema"], Jsonb(d), hashlib.sha256(canon.encode()).hexdigest(),
+                         len(d["songs"]))).fetchone()[0]
+    print(f"판 {sid}을 넣었습니다({len(d['songs'])}곡). 공개는 관리자 화면 '판'에서 합니다.")
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:] or ["help"]
     {"adduser": lambda: adduser(args[0]), "passwd": lambda: passwd(args[0]), "stats": stats, "migrate": migrate,
-     "seed-shows": seed_shows}.get(cmd, lambda: print(__doc__))()
+     "seed-shows": seed_shows,
+     "add-snapshot": lambda: add_snapshot(args)}.get(cmd, lambda: print(__doc__))()

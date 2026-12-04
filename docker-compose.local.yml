@@ -5,6 +5,9 @@ networks:
   proxy:
     external: false
     name: soundmap_local_proxy
+  sim:
+    external: false
+    name: soundmap_local_sim
 services:
   soundmap-api:
     environment:
