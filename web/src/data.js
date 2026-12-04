@@ -19,7 +19,9 @@ async function get(url, ms) {
   const ac = new AbortController()
   const t = setTimeout(() => ac.abort(), ms)
   try {
-    const r = await fetch(url, { signal: ac.signal, credentials: 'omit' })
+    // no-cache: 브라우저에 저장해 둔 지도가 있어도 매번 서버에 바뀌었는지 묻는다(안 바뀌었으면 304로 짧게 끝남).
+    // 이게 없으면 서버의 stale-while-revalidate 때문에 새 판을 공개해도 최대 10분 남짓 옛 판이 보일 수 있다.
+    const r = await fetch(url, { signal: ac.signal, credentials: 'omit', cache: 'no-cache' })
     if (!r.ok) throw new Error(url + ' ' + r.status)
     return await r.json()
   } finally { clearTimeout(t) }
