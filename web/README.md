@@ -20,7 +20,7 @@ npm run serve   # http://localhost:8080 (python3 필요)
 ```
 
 - `npm run dev`: JS만 다시 묶어 보여 줍니다. **`src/index.html`을 고친 뒤에는 `npm run build`(또는 `npm run build:html`)를 해야 `public/index.html`에 반영됩니다.**
-- 결과물은 `public/` 폴더 하나(정적 파일)입니다. 배포는 `public/`만 올립니다.
+- 결과물은 `public/` 폴더 하나(정적 파일)입니다. 배포는 Vercel(ID-05)이 `web/` 에서 `npm run build` 뒤 `public/` 만 올립니다(`vercel.json`).
 
 ## 구성
 
