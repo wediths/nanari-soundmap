@@ -580,6 +580,13 @@ body.guiding #hint{opacity:0}
 :root[data-theme="light"] #guide button:focus-visible{outline-color:var(--primary-strong)}
 @media (prefers-reduced-motion:reduce){#guide,#guide .g-note{transition:none}#guide .g-rip{display:none}#guide .g-rings.in .g-ring,#guide .g-copy.in>*{animation:none}}
 </style>
+<style>
+header{z-index:3}
+header::before{content:"";position:absolute;z-index:-1;inset:-70px -90px -50px -70px;pointer-events:none;background:radial-gradient(closest-side,rgba(11,12,17,.7) 50%,rgba(11,12,17,0))}
+header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px rgba(11,12,17,.7)}
+:root[data-theme="light"] header::before{background:radial-gradient(closest-side,rgba(255,255,255,.7) 50%,rgba(255,255,255,0))}
+:root[data-theme="light"] header .wm,:root[data-theme="light"] header .sub,:root[data-theme="light"] header .cap{text-shadow:0 0 2px rgba(255,255,255,.8),0 0 8px rgba(255,255,255,.7)}
+</style>
 </head>
 <body>
 <div id="boot" role="status" aria-live="polite"><p class="wm">NANARI SOUND MAP</p><span class="bar" aria-hidden="true"><i></i></span><p>지도를 불러오는 중</p></div>
