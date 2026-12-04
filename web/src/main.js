@@ -1190,6 +1190,19 @@ const beat = (t) => { const p = (t * 64 / 60) % 1; return Math.exp(-(((p - 0.06)
 /* 화면 밀기: 세로 휴대폰은 아래 패널 위로, 가로로 눕힌 휴대폰은 오른쪽 패널 왼쪽으로 곡이 오게 함 */
 const shift = { x: 0, y: 0 }
 let firstFrame = true
+/* 세로 휴대폰에서 곡 패널(재생 중 영상 포함)이 길어져 오른쪽 조작 버튼 줄의 아래쪽을 덮으면,
+   버튼 줄을 가로 한 줄로 눕혀 패널 위에 둠 (2026-12-04) */
+const ctrlsEl = $('.ctrls')
+let ctrlsColH = 0
+function fitCtrls() {
+  const row = ctrlsEl.classList.contains('ctrls-row')
+  let want = false
+  if (!isWide() && !panel.hidden) {
+    if (!row) ctrlsColH = ctrlsEl.offsetHeight
+    want = ctrlsEl.getBoundingClientRect().top + ctrlsColH + 10 > panel.getBoundingClientRect().top
+  }
+  if (want !== row) ctrlsEl.classList.toggle('ctrls-row', want)
+}
 function frame() {
   if (app.clientWidth !== sizeW || app.clientHeight !== sizeH || renderer.domElement.clientWidth !== sizeW || renderer.domElement.clientHeight !== sizeH) resize()
   const rawDt = clock.getDelta()
@@ -1263,6 +1276,7 @@ function frame() {
   placeLabels()
   tickVideo()
   if (guide) guide.tick()
+  fitCtrls()
   requestAnimationFrame(frame)
 }
 

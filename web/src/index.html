@@ -492,6 +492,9 @@ body.playing header .cap{display:none}
 @media (max-width:639px),(max-width:899px) and (min-height:520px){
   :root[data-theme] .ctrls,:root[data-theme] body.has-sel .ctrls{flex-direction:column;top:68px;right:16px;bottom:auto}
   :root[data-theme] .csep{width:auto;height:1px;margin:3px 8px}
+  /* 곡 패널이 길어 버튼 줄 아래쪽을 덮을 때(main.js fitCtrls): 가로 한 줄로 */
+  :root[data-theme] body.has-sel .ctrls.ctrls-row{flex-direction:row}
+  :root[data-theme] .ctrls.ctrls-row .csep{width:1px;height:auto;margin:8px 3px}
 }
 /* 눕힌 휴대폰: 칩을 여러 줄로 */
 @media (min-width:640px) and (max-height:519px){
