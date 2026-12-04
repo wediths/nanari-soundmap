@@ -29,7 +29,8 @@ npm run serve   # http://localhost:8080 (python3 필요)
 | `src/index.html` | 화면 구조·CSS·상태 화면 스크립트 (주석 포함 원본) |
 | `src/main.js` | 3D 장면, 상호작용, 영상, 주소 처리 (three.js, 프레임워크 없음) |
 | `src/entry.js` | 데이터를 받은 뒤 `main.js`를 엶. 실패하면 오류 화면 |
-| `src/data.js` | 지도 데이터 받기 · 바꾸기(`SONGS` `HL` `IDS` `MOOD` `MOOD_L`) |
+| `src/data.js` | 지도 데이터 받기 · 바꾸기(`SONGS` `HL` `IDS` `LINKS` `MOOD` `MOOD_L`). `LINKS`는 지도 데이터의 `links` 주소를 그대로 씀(디자인 전달본의 `links.js` · `make-links.mjs`는 쓰지 않음) |
+| `public/logos/` | 음원 서비스 로고 7개. 출처는 `docs/음원서비스_로고_출처.md` |
 | `public/map.json` | 정적 사본(API가 안 될 때) |
 | `scripts/fetch-map.mjs` | 공개 중인 지도 데이터를 `public/map.json`으로 받음 |
 | `scripts/build-html.mjs` | `src/index.html`의 주석을 지워 `public/index.html`로 씀 |

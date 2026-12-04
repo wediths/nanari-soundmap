@@ -1,5 +1,5 @@
 /* 지도 데이터: 서버 API(/api/map)에서 받고, 실패하면 함께 올린 정적 사본(./map.json)을 씀 (ID-06, ID-26).
-   main.js 가 읽는 모양(SONGS · HL · IDS · MOOD · MOOD_L)으로 바꿔 채운 뒤 main.js 를 연다(entry.js). */
+   main.js 가 읽는 모양(SONGS · HL · IDS · LINKS · MOOD · MOOD_L)으로 바꿔 채운 뒤 main.js 를 연다(entry.js). */
 
 /* 빌드 때 정함: esbuild --define:__MAP_API__='"https://…/api/map"' */
 const API = typeof __MAP_API__ !== 'undefined' ? __MAP_API__ : 'https://soundmap-api.nanari.today/api/map'
@@ -8,6 +8,7 @@ const API_WAIT = 6000
 export const SONGS = []
 export const HL = []
 export const IDS = []
+export const LINKS = []   // 곡마다 음원 서비스 주소 7칸 (main.js 의 SVC 순서), 없으면 0
 export const MOOD = {}    // 무리 글자 → [이름, 다크 색]
 export const MOOD_L = {}  // 무리 글자 → 라이트 색
 export const MAP = { source: '', version: null }
@@ -27,6 +28,7 @@ const toHex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '
 /* 경계 곡은 섞는 비율만큼 옆 무리 색 쪽으로 (ID-25) */
 const blend = (a, b, r) => { const x = hex(a), y = hex(b); return toHex(x.map((v, k) => v + (y[k] - v) * r)) }
 
+const SVC_KEYS = ['melon', 'genie', 'bugs', 'flo', 'ytmusic', 'spotify', 'apple']
 const HL_KIND = { mv: 'L', audio: 'A' }
 const HL_LEN = 30  // 끝이 없으면 시작 + 30초 (BD-71)
 
@@ -50,6 +52,7 @@ function fill(d) {
     const h = s.highlight
     HL.push(h && h.video ? [h.video, h.start, h.end == null ? h.start + HL_LEN : h.end, HL_KIND[h.type] || 'A'] : null)
     IDS.push(s.id)
+    LINKS.push(SVC_KEYS.map((k) => { const u = (s.links || {})[k]; return typeof u === 'string' && u.startsWith('https://') ? u : 0 }))
   }
   MAP.version = d.version || null
 }

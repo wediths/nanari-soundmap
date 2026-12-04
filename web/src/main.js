@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { SONGS, HL, IDS, MOOD, MOOD_L } from './data.js'
+import { SONGS, HL, IDS, LINKS, MOOD, MOOD_L } from './data.js'
 
 /* ───────── 소리의 지형 ─────────
    DAY6의 곡 186개를 하나의 산맥으로 그린다.
@@ -91,6 +91,8 @@ const scene = new THREE.Scene()
 scene.fog = new THREE.Fog(BG, 26, 52)
 const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200)
 const HOME = { pos: new THREE.Vector3(0, 15.5, 21), target: new THREE.Vector3(0, 0.6, 0.6) }
+/* 세로 휴대폰: 더 높은 곳에서 내려다봐 산맥이 화면 아래까지 차게 함 (모바일 점검 2026-12-04) */
+if (innerHeight > innerWidth * 1.3) { HOME.pos.set(0, 24, 10.5); HOME.target.set(0, 0, -0.6) }
 camera.position.copy(HOME.pos)
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.copy(HOME.target)
@@ -102,6 +104,8 @@ controls.maxPolarAngle = Math.PI * 0.47
 controls.autoRotate = !REDUCED
 controls.autoRotateSpeed = 0.35
 controls.screenSpacePanning = false
+/* 터치: 한 손가락은 지도 이동, 두 손가락은 확대 · 회전 (2026-12-04 요청). 마우스는 그대로(왼쪽 끌기 회전) */
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }
 
 const U = {
   uTime: { value: 0 },
@@ -383,15 +387,23 @@ const moodLabels = clKeys.map((k) => {
   el.querySelector('b').textContent = MOOD[k][0]
   el.querySelector('span').textContent = ids.length + '곡'
   el.setAttribute('aria-hidden', 'true')
+  /* 무리 이름을 누르면 그 무리의 곡 하나를 무작위로 고름 (2026-12-04 요청). 키보드로는 곡 목록 보기에서 고를 수 있음 */
+  el.addEventListener('click', () => pickFromMood(k))
   labelsEl.appendChild(el)
   return { k, el, p: c, n: ids.length }
 }).sort((a, b) => b.n - a.n)
+function pickFromMood(k) {
+  const ids = SONGS.map((s, i) => i).filter((i) => SONGS[i].cl === k && vis(i) && i !== sel)
+  if (ids.length) choose(ids[Math.floor(Math.random() * ids.length)], false)
+}
 const songLabels = []
 function rebuildSongLabels() {
   songLabels.forEach((l) => l.el.remove())
   songLabels.length = 0
   if (sel < 0) return
-  ;[sel].concat(nb.slice(0, 5)).forEach((j, k) => {
+  const lab = [sel]
+  if (arcBase() !== sel) lab.push(arcBase())
+  lab.concat(nb.slice(0, 5)).filter((j, k, a) => a.indexOf(j) === k).forEach((j, k) => {
     const el = document.createElement('button')
     el.type = 'button'
     el.tabIndex = -1
@@ -433,8 +445,8 @@ function viewFor(i) {
   const d = wide ? 7.2 : 9
   const pos = p.clone().addScaledVector(dir, d * 0.82).add(new THREE.Vector3(0, d * 0.55, 0))
   const target = p.clone().add(new THREE.Vector3(0, 0.2, 0))
-  if (wide) {
-    /* 오른쪽 패널만큼 왼쪽으로 비켜 보기 */
+  if (wide && innerHeight >= 520) {
+    /* 오른쪽 패널만큼 왼쪽으로 비켜 보기 (눕힌 휴대폰은 frame()의 화면 밀기로 맞춤) */
     const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize()
     target.addScaledVector(right, -1.3)
     pos.addScaledVector(right, -1.3)
@@ -450,7 +462,10 @@ function choose(i, focusPanel = false) {
   if (i === sel) return
   sel = i
   hideHint()
-  nb = i >= 0 ? vis10(i) : []
+  setListen(false)
+  /* 직접 고르면 그 곡이 이어 재생의 기준 곡이 됨. 이어 재생으로 넘어갈 때는 기준 곡의 목록을 그대로 둠 */
+  if (!autoAdv) chain = i >= 0 ? startChain(i) : null
+  nb = i < 0 ? [] : arcBase() !== i ? chain.list : vis10(i)
   controls.autoRotate = false
   if (i >= 0) {
     U.uRip.value.set(SONGS[i].x, SONGS[i].y, U.uTime.value)
@@ -458,12 +473,13 @@ function choose(i, focusPanel = false) {
     const [p, t] = viewFor(i)
     flyTo(p, t)
   }
-  buildArcs(i, nb)
+  buildArcs(arcBase(), nb)
   rebuildSongLabels()
   renderPanel(focusPanel)
   if (i < 0) setPlaying(false)
   else if (playing) { t0 = performance.now(); mountVideo() }
   syncUrl(i)
+  if (!playing && i >= 0) setTimeout(preload, 0)
   status.textContent = i >= 0 ? SONGS[i].t + ' 선택됨. ' + MOOD[SONGS[i].cl][0] + ' 무리. 비슷한 곡 ' + nb.length + '곡.' : '선택 해제'
 }
 function goHome() {
@@ -475,7 +491,7 @@ function goHome() {
 /* ── 패널 ── */
 const panel = $('#panel')
 function renderPanel(focus) {
-  if (sel < 0) { panel.hidden = true; document.body.classList.remove('has-sel'); return }
+  if (sel < 0) { panel.hidden = true; document.body.classList.remove('has-sel'); setListen(false); return }
   const s = SONGS[sel]
   panel.hidden = false
   document.body.classList.add('has-sel')
@@ -483,18 +499,29 @@ function renderPanel(focus) {
   panel.querySelector('.p-mood-t').textContent = MOOD[s.cl][0]
   panel.querySelector('.p-title').textContent = s.t
   panel.querySelector('.p-meta').textContent = s.al + ' · ' + s.yr
+  listenBtn.hidden = !listenLinks(sel).length
   const tags = panel.querySelector('.p-tags')
   tags.innerHTML = ''
   s.tags.forEach((t) => { const e = document.createElement('span'); e.textContent = t; tags.appendChild(e) })
   const ol = panel.querySelector('.p-list')
   ol.innerHTML = ''
-  nb.forEach((j, k) => {
+  /* 재생 중에는 목록이 곧 이어 재생 순서: 기준 곡 + 기준 곡의 비슷한 곡. 지금 곡 표시, 들은 곡은 흐리게 */
+  const queue = playing && chain && sel >= 0
+  panel.querySelector('.p-sub').textContent = queue ? '이어 재생 순서' : '비슷한 곡'
+  const items = queue ? [chain.base].concat(nb) : nb
+  let nowBtn = null
+  items.forEach((j, n) => {
+    const k = queue ? n - 1 : n
     const li = document.createElement('li')
     const b = document.createElement('button')
     b.type = 'button'
-    b.className = k >= 5 ? 'far' : ''
+    const cls = []
+    if (k >= 5) cls.push('far')
+    if (queue && j === sel) { cls.push('now'); b.setAttribute('aria-current', 'true'); nowBtn = b }
+    else if (queue && chain.played.has(j)) cls.push('done')
+    b.className = cls.join(' ')
     b.innerHTML = '<span class="rk"></span><i></i><span class="tt"><b></b><small></small></span>'
-    b.querySelector('.rk').textContent = String(k + 1).padStart(2, '0')
+    b.querySelector('.rk').textContent = k < 0 ? '' : String(k + 1).padStart(2, '0')
     b.querySelector('i').style.background = songHex(j)
     b.querySelector('b').textContent = SONGS[j].t
     b.querySelector('small').textContent = MOOD[SONGS[j].cl][0] + ' · ' + SONGS[j].al
@@ -504,9 +531,80 @@ function renderPanel(focus) {
     li.appendChild(b)
     ol.appendChild(li)
   })
+  /* 가로로 넘기는 칩 줄(휴대폰)에서는 지금 곡을 가운데로 */
+  if (nowBtn && ol.scrollWidth > ol.clientWidth + 1) {
+    const r = nowBtn.getBoundingClientRect(), o = ol.getBoundingClientRect()
+    ol.scrollLeft += r.left - o.left - (o.width - r.width) / 2
+  }
   if (focus) requestAnimationFrame(() => panel.querySelector('.p-title').focus({ preventScroll: true }))
 }
 $('#p-close').addEventListener('click', () => goHome())
+
+/* ── 다른 앱에서 듣기: 스트리밍 사이트 7곳의 곡 페이지로 연결 (2026-12-04) ──
+   LINKS 열 순서와 같음. 값이 숫자 · 짧은 문자열이면 곡 번호, 'http'로 시작하면 주소 그대로 */
+/* 로고: 각 회사 공식 파일(국내 4곳 · YouTube Music은 App Store 공식 앱 아이콘, Spotify는 개발자 가이드라인 아이콘,
+   Apple Music은 music.apple.com 아이콘)을 모양 · 색 그대로 크기만 줄여 public/logos/에 둠. 출처는 시안 폴더 로고_원본/출처.md */
+const SVC = [
+  ['멜론', (v) => 'https://www.melon.com/song/detail.htm?songId=' + v, 'melon'],
+  ['지니', (v) => 'https://www.genie.co.kr/detail/songInfo?xgnm=' + v, 'genie'],
+  ['벅스', (v) => 'https://music.bugs.co.kr/track/' + v, 'bugs'],
+  ['FLO', (v) => 'https://www.music-flo.com/detail/track/' + v + '/details', 'flo'],
+  ['YouTube Music', (v) => 'https://music.youtube.com/watch?v=' + v, 'ytmusic'],
+  ['Spotify', (v) => 'https://open.spotify.com/track/' + v, 'spotify'],
+  ['Apple Music', (v) => 'https://music.apple.com/kr/song/' + v, 'apple'],
+]
+const listenBtn = $('#listen'), listenPop = $('#listen-pop'), listenList = listenPop.querySelector('ul')
+function listenLinks(i) {
+  return (LINKS[i] || []).map((v, k) => (v ? [SVC[k][0], typeof v === 'string' && v.startsWith('http') ? v : SVC[k][1](v), SVC[k][2]] : null)).filter(Boolean)
+}
+function placeListen() {
+  if (listenPop.hidden) return
+  const b = listenBtn.getBoundingClientRect(), w = listenPop.offsetWidth, h = listenPop.offsetHeight
+  /* 곡 패널 가운데에 맞춰 아래로 펼치고, 아래 자리가 모자라면(휴대폰의 아래쪽 패널) 위로 펼침 */
+  const p = panel.getBoundingClientRect()
+  const left = Math.min(Math.max(8, p.left + (p.width - w) / 2), innerWidth - w - 8)
+  let top = b.bottom + 8
+  if (top + h > innerHeight - 8) top = Math.max(8, b.top - h - 8)
+  listenPop.style.left = left + 'px'
+  listenPop.style.top = top + 'px'
+}
+function setListen(open, focusFirst = false) {
+  if (open && sel >= 0) {
+    const L = listenLinks(sel)
+    if (!L.length) return
+    listenList.innerHTML = ''
+    L.forEach(([name, url, logo]) => {
+      const li = document.createElement('li')
+      const a = document.createElement('a')
+      a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'
+      a.title = name
+      const lg = document.createElement('img')
+      lg.className = 'lp-logo'; lg.src = './logos/' + logo + '.png'; lg.alt = ''; lg.width = lg.height = 24
+      a.appendChild(lg)
+      a.setAttribute('aria-label', SONGS[sel].t + ', ' + name + '에서 듣기 (새 창)')
+      a.addEventListener('click', () => setListen(false))
+      li.appendChild(a)
+      listenList.appendChild(li)
+    })
+    listenPop.hidden = false
+    placeListen()
+    if (focusFirst) listenList.querySelector('a').focus()
+  } else listenPop.hidden = true
+  listenBtn.setAttribute('aria-expanded', String(!listenPop.hidden))
+}
+/* 키보드로 열면(click의 detail 0) 첫 사이트에 초점 */
+listenBtn.addEventListener('click', (e) => setListen(listenPop.hidden, e.detail === 0))
+listenPop.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.stopPropagation(); setListen(false); listenBtn.focus() }
+  if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault()
+    const as = [...listenList.querySelectorAll('a')], k = as.indexOf(document.activeElement)
+    as[(k + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : as.length - 1)) % as.length].focus()
+  }
+})
+document.addEventListener('pointerdown', (e) => { if (!listenPop.hidden && !listenPop.contains(e.target) && !listenBtn.contains(e.target)) setListen(false) })
+addEventListener('resize', placeListen)
+panel.addEventListener('scroll', () => setListen(false), true)
 
 /* ── 검색 ── */
 const q = $('#q'), res = $('#res')
@@ -599,8 +697,10 @@ function applyOpts() {
   syncOpts()
   if (sel >= 0 && !vis(sel)) { goHome(); return }
   if (sel >= 0) {
-    nb = vis10(sel)
-    buildArcs(sel, nb)
+    if (chain && chain.base !== sel && !vis(chain.base)) chain = startChain(sel)
+    if (chain) chain.list = vis10(chain.base)
+    nb = arcBase() !== sel ? chain.list : vis10(sel)
+    buildArcs(arcBase(), nb)
     rebuildSongLabels()
     renderPanel(false)
   }
@@ -632,11 +732,27 @@ about.addEventListener('keydown', (e) => trapTab(about, e))
 
 /* ── 곡 목록 보기: 지도를 보지 않고도 무리별로 곡을 고를 수 있는 길 ── */
 const listDlg = $('#list'), listBody = $('#list-body')
+/* 무리로 바로 건너뛰는 칩 줄 */
+const listNav = document.createElement('nav')
+listNav.className = 'l-nav'
+listNav.setAttribute('aria-label', '무리로 이동')
+$('#list .l-head').appendChild(listNav)
 function renderList() {
   listBody.innerHTML = ''
+  listNav.innerHTML = ''
   clKeys.forEach((k) => {
     const ids = SONGS.map((s, i) => i).filter((i) => SONGS[i].cl === k && vis(i))
     if (!ids.length) return
+    const jb = document.createElement('button')
+    jb.type = 'button'
+    jb.innerHTML = '<i aria-hidden="true"></i><span></span>'
+    jb.querySelector('i').style.background = moodColor(k)
+    jb.querySelector('span').textContent = MOOD[k][0]
+    jb.addEventListener('click', () => {
+      const t = document.getElementById('lh-' + k)
+      listBody.scrollTo({ top: t.closest('.l-sec').offsetTop - 8, behavior: REDUCED ? 'auto' : 'smooth' })
+    })
+    listNav.appendChild(jb)
     const sec = document.createElement('section')
     sec.className = 'l-sec'
     sec.style.setProperty('--mc', moodColor(k))
@@ -683,6 +799,107 @@ abDots.forEach((d, j) => d.addEventListener('click', () => aboutBox.scrollTo({ t
    화면 크기에 따라 떠 있는 창(.vid.float) 또는 패널 안 창(.vid.in-panel) 중 보이는 쪽에 플레이어를 둔다.
    YouTube IFrame API를 못 불러오면 일반 embed(시작·끝 지정)로 재생하고 진행 막대는 시계로 계산한다. */
 let playing = false, t0 = 0
+/* 이어 재생: 영상이 끝나면 기준 곡(직접 고른 곡)의 비슷한 곡 목록을 1위부터 차례로 재생.
+   이어 재생 중에는 목록·아치를 기준 곡 것으로 고정해, 화면의 목록 순서가 곧 재생 순서가 됨.
+   곡을 직접 고르거나 재생 버튼을 누르면 그 곡이 새 기준 곡 (2026-12-04 요청, 기준 곡 + 비슷한 곡 10곡) */
+const CHAIN_MAX = 11 /* 기준 곡을 포함해 이어 재생하는 최대 곡 수 */
+let chain = null, autoAdv = false, endedFor = -1
+function startChain(i) { return { base: i, list: vis10(i), n: 1, played: new Set([i]) } }
+function arcBase() { return chain && chain.base >= 0 && sel >= 0 ? chain.base : sel }
+function playNext() {
+  if (!playing || sel < 0 || endedFor === sel) return
+  endedFor = sel
+  if (!chain) chain = startChain(sel)
+  const next = chain.n < CHAIN_MAX ? chain.list.find((j) => vis(j) && HL[j] && !chain.played.has(j)) : undefined
+  if (next == null) {
+    const n = chain.n
+    setPlaying(false)
+    if (n > 1 && window.__smNotice) window.__smNotice('비슷한 곡 ' + (n - 1) + '곡까지 이어 재생했습니다.')
+    return
+  }
+  chain.n++; chain.played.add(next)
+  autoAdv = true
+  try { choose(next) } finally { autoAdv = false }
+}
+/* 소리 페이드 인: 재생이 시작되면 1.5초 동안 소리를 0에서 원래 크기로 올림.
+   휴대폰 브라우저는 페이지가 소리 크기를 바꾸지 못하게 막는 경우가 많아(특히 iPhone) 그때는 바로 원래 크기로 재생됨 */
+/* 자막 끄기: YouTube 설정값에는 '항상 끄기'가 없어, 재생이 시작되면 자막 모듈을 내림.
+   공식 문서에 없는 기능이라 YouTube가 바꾸면 다시 켜질 수 있음. 영상에 새겨진 자막은 지울 수 없음 */
+let ccOffFor = -1
+/* 시작 위치 보정: iPhone 등에서 플레이어를 새로 만들 때 시작 위치 설정(start)을 무시하고 0초부터 재생하는 경우가 있음.
+   재생이 막 시작된 순간에는 위치를 맞게 알려 주다가 실제로는 처음부터 재생하기도 해서, 재생이 시작된 뒤 6초 동안
+   매 프레임 위치를 확인하고, 하이라이트 구간 밖(시작보다 1.5초 넘게 앞, 또는 끝보다 뒤)이면 시작 위치로 옮김(0.8초 간격으로 다시 시도) */
+let wantAt = -1, wantEnd = 0, wantUntil = 0, lastSeek = 0, seekN = 0
+function checkStart() {
+  if (wantAt < 0 || !yt || !yt.getCurrentTime || !yt.getPlayerState) return
+  let st = -1
+  try { st = yt.getPlayerState() } catch (e) {}
+  if (st !== 1) return
+  const now = performance.now()
+  if (!wantUntil) wantUntil = now + 6000
+  if (now > wantUntil) { wantAt = -1; return }
+  try {
+    const c = yt.getCurrentTime()
+    if ((c < wantAt - 1.5 || c > wantEnd + 1) && now - lastSeek > 800) { lastSeek = now; seekN++; yt.seekTo(wantAt, true) }
+  } catch (e) {}
+}
+function setWant(t, end) { wantAt = t; wantEnd = end; wantUntil = 0; lastSeek = 0; seekN = 0; everPlayed = false; lastC = -1 }
+let everPlayed = false, lastC = -1
+/* 다음 영상으로 막 바꾼 직후에는 플레이어가 이전 영상의 시간·상태를 잠시 돌려줌: 새 영상이 실제로 올라온 뒤에만 끝을 판단 */
+function ytIsCurrent() {
+  if (!yt || sel < 0 || !HL[sel] || performance.now() - t0 < 1500) return false
+  try { const d = yt.getVideoData && yt.getVideoData(); if (d && d.video_id && d.video_id !== HL[sel][0]) return false } catch (e) {}
+  return true
+}
+function captionsOff() {
+  if (!yt) return
+  ccOffFor = ytSong
+  try { yt.unloadModule('captions') } catch (e) {}
+  try { yt.unloadModule('cc') } catch (e) {}
+}
+const FADE_MS = 1500
+let baseVol = 100, fadeT = null, fadePending = false
+function fadeIn() {
+  if (!yt || !yt.setVolume) return
+  clearInterval(fadeT)
+  const s0 = performance.now()
+  fadeT = setInterval(() => {
+    const k = Math.min(1, (performance.now() - s0) / FADE_MS)
+    try { yt.setVolume(Math.round(baseVol * k * k)) } catch (e) {}
+    if (k >= 1) { clearInterval(fadeT); fadeT = null }
+  }, 50)
+}
+/* 소리 페이드 아웃: 하이라이트가 끝까지 재생될 때만, 끝나기 1.5초 전부터 소리를 0으로 내림.
+   정지 · 다른 곡 고르기는 바로 반응해야 하므로 적용하지 않음 (2026-12-04 요청) */
+const FADE_OUT_S = 1.5
+let fadeOutFor = -1
+function fadeOut(sec) {
+  if (!yt || !yt.setVolume) return
+  fadeOutFor = ytSong
+  let v0 = baseVol
+  try { const v = yt.getVolume(); if (v > 0) v0 = baseVol = v } catch (e) {}
+  clearInterval(fadeT)
+  const s0 = performance.now(), D = Math.max(300, sec * 1000)
+  fadeT = setInterval(() => {
+    const k = Math.min(1, (performance.now() - s0) / D)
+    try { yt.setVolume(Math.round(v0 * (1 - k) * (1 - k))) } catch (e) {}
+    if (k >= 1) { clearInterval(fadeT); fadeT = null }
+  }, 50)
+}
+/* 페이드 아웃 뒤 사용자가 앞으로 되감으면 소리를 되돌림 */
+function undoFadeOut() {
+  fadeOutFor = -1
+  clearInterval(fadeT); fadeT = null
+  try { yt.setVolume(baseVol) } catch (e) {}
+}
+function muteForFade() {
+  fadeOutFor = -1
+  if (!yt || !yt.setVolume) return
+  /* 페이드 도중이 아니면 지금 소리 크기(사용자가 YouTube 화면에서 바꾼 값)를 기억해 둠 */
+  try { if (!fadeT && !fadePending) { const v = yt.getVolume(); if (v > 0) baseVol = v } yt.setVolume(0) } catch (e) {}
+  clearInterval(fadeT); fadeT = null
+  fadePending = true
+}
 const vids = [...document.querySelectorAll('.vid')]
 const playBtn = $('#play')
 const KIND = { L: '라이브 영상', A: '음원' }
@@ -732,24 +949,48 @@ function loadYT() {
 }
 const shownVid = () => vids.find((v) => !v.hidden && v.getClientRects().length > 0) || null
 function unmountVideo() {
+  clearInterval(fadeT); fadeT = null; fadePending = false; fadeOutFor = -1
   if (yt && yt.destroy) { try { yt.destroy() } catch (e) {} }
   yt = null; ytSong = -1
-  if (ytBox) { ytBox.classList.remove('has-yt', 'v-err'); const f = ytBox.querySelector('.v-yt'); if (f) f.remove(); resetPh(ytBox) }
+  if (ytBox) { ytBox.classList.remove('has-yt', 'v-err', 'need-tap'); const f = ytBox.querySelector('.v-yt'); if (f) f.remove(); resetPh(ytBox) }
   ytBox = null
 }
-async function mountVideo(at) {
-  if (!playing || sel < 0) return
+/* 미리 준비(2026-12-04): iPhone의 모든 브라우저는 영상 화면을 직접 누르지 않으면 소리 있는 재생을 막음.
+   곡을 고르면 보이지 않는 곳(.vid.pre)에 플레이어를 미리 만들어 영상을 준비해 두고, 재생 버튼을 누르는 순간
+   같은 플레이어에서 바로 playVideo()를 부르면 iPhone에서도 한 번에 소리와 함께 재생됨.
+   준비가 끝나기 전에 재생을 누르면 영상 아래 줄에 '영상을 눌러 재생합니다' 안내가 뜸 */
+let cuedFor = -1
+function preload() {
+  if (playing || sel < 0 || NO_EMBED || !HL[sel]) return
+  /* 보이지 않는 동안 키보드 · 화면 낭독기가 들어가지 않게 inert */
+  vids.forEach((v) => { v.hidden = false; v.classList.add('pre'); v.inert = true })
+  mountVideo(null, true)
+}
+async function mountVideo(at, pre = false) {
+  if ((!playing && !pre) || sel < 0) return
   const box = shownVid(), h = HL[sel], i = sel
   if (!box || !h) return
   if (NO_EMBED) { vids.forEach((v) => showLink(v, i)); return }
   if (yt && ytBox === box && yt.loadVideoById && at == null) {
+    /* 이미 만든 플레이어: 미리 준비면 영상만 바꿔 대기, 재생이면 준비해 둔 영상을 바로 재생 */
+    if (pre) { ytSong = i; cuedFor = i; try { yt.cueVideoById({ videoId: h[0], startSeconds: h[1], endSeconds: h[2] }) } catch (e) {} return }
+    if (cuedFor === i && ytSong === i) {
+      cuedFor = -1; t0 = performance.now(); endedFor = -1
+      muteForFade(); setWant(h[1], h[2])
+      try { yt.playVideo() } catch (e) {}
+      return
+    }
+    cuedFor = -1
     ytSong = i; t0 = performance.now()
     if (box.classList.contains('v-err')) { box.classList.remove('v-err'); resetPh(box) }
+    endedFor = -1
+    muteForFade()
+    setWant(h[1], h[2])
     yt.loadVideoById({ videoId: h[0], startSeconds: h[1], endSeconds: h[2] })
     return
   }
   unmountVideo()
-  ytBox = box; ytSong = i; t0 = performance.now()
+  ytBox = box; ytSong = i; t0 = performance.now(); endedFor = -1
   box.classList.add('has-yt')
   const wrap = document.createElement('div')
   wrap.className = 'v-yt'
@@ -757,14 +998,21 @@ async function mountVideo(at) {
   wrap.appendChild(host)
   box.querySelector('.v-ph').appendChild(wrap)
   const start = at != null ? Math.floor(at) : h[1]
+  setWant(start, h[2])
   const ok = await loadYT()
-  if (ytBox !== box || ytSong !== i || !playing) return
+  if (ytBox !== box || ytSong !== i || (!playing && !pre)) return
+  cuedFor = pre && !playing ? i : -1
   if (ok) {
     yt = new window.YT.Player(host, {
       width: '100%', height: '100%', videoId: h[0],
-      playerVars: { start, end: h[2], autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      playerVars: { start, end: h[2], autoplay: pre && !playing ? 0 : 1, playsinline: 1, rel: 0, modestbranding: 1, cc_load_policy: 0, iv_load_policy: 3 },
       events: {
-        onReady: (e) => { try { e.target.playVideo() } catch (er) {} },
+        onReady: (e) => { if (!playing) return; cuedFor = -1; muteForFade(); try { e.target.playVideo() } catch (er) {} },
+        onStateChange: (e) => {
+          if (e.data === 1) { captionsOff(); checkStart() }
+          if (e.data === 1 && fadePending) { fadePending = false; fadeIn() }
+          if (e.data === 0 && ytBox === box && ytIsCurrent()) playNext()
+        },
         onError: () => showVidError(box, i),
       },
     })
@@ -783,14 +1031,25 @@ function setPlaying(on) {
   document.body.classList.toggle('playing', on)
   playBtn.querySelector('span').textContent = on ? '정지' : '재생'
   playBtn.setAttribute('aria-pressed', String(on))
-  vids.forEach((v) => (v.hidden = !on))
+  vids.forEach((v) => { v.hidden = !on; v.classList.remove('pre'); v.inert = false })
   if (on && sel >= 0) vids.forEach((v) => (v.querySelector('.v-t').textContent = SONGS[sel].t))
   if (on) mountVideo(); else unmountVideo()
+  if (!on && sel >= 0 && chain && chain.base !== sel) {
+    /* 이어 재생이 끝나거나 멈추면 지금 곡이 기준 곡: 목록·아치를 지금 곡의 비슷한 곡으로 되돌림 */
+    chain = startChain(sel); nb = chain.list; buildArcs(sel, nb); rebuildSongLabels()
+  }
+  if (sel >= 0) renderPanel(false)
+  if (!on) preload()
 }
-playBtn.addEventListener('click', () => setPlaying(!playing))
+playBtn.addEventListener('click', () => {
+  if (!playing && sel >= 0) chain = startChain(sel)
+  setPlaying(!playing)
+})
 document.querySelectorAll('.v-x').forEach((b) => b.addEventListener('click', () => { setPlaying(false); playBtn.focus() }))
 addEventListener('resize', () => {
-  if (!playing || !ytBox) return
+  /* 재생 전: 화면이 돌아가 영상 칸이 바뀌면 새 칸에 다시 준비 */
+  if (!playing) { if (ytBox && sel >= 0 && shownVid() !== ytBox) preload(); return }
+  if (!ytBox) return
   const box = shownVid()
   if (box && box !== ytBox) {
     let at = null
@@ -811,12 +1070,36 @@ function tickVideo() {
     })
     return
   }
+  if (ytSong === sel) checkStart()
+  /* 재생을 눌렀는데 2초가 지나도 영상이 한 번도 실제로 재생되지 않았으면(시작 전 · 대기 · 일시정지로 남음) 자동 재생이 막힌 것:
+     영상 아래 줄에 영상을 누르라는 안내(iPhone의 모든 브라우저 등). 재생 시간이 실제로 흐른 적이 있으면(사용자가 직접 멈춘 경우 등) 띄우지 않음 */
+  if (ytBox && yt && yt.getPlayerState) {
+    let s0 = -1
+    try { s0 = yt.getPlayerState() } catch (e) {}
+    if (s0 === 1) { try { const c = yt.getCurrentTime(); if (lastC >= 0 && c > lastC + 0.05) everPlayed = true; lastC = c } catch (e) {} }
+    ytBox.classList.toggle('need-tap', !everPlayed && s0 !== 1 && s0 !== 3 && performance.now() - t0 > 2000)
+  }
   let el = (performance.now() - t0) / 1000
   if (yt && yt.getCurrentTime) { try { const c = yt.getCurrentTime(); if (c > 0) el = c - h[1] } catch (e) {} }
+  /* 상태 이벤트가 늦거나 오지 않는 환경(기기가 느릴 때 등)을 위한 보조 확인: 플레이어 상태를 직접 읽음 */
+  if (yt && yt.getPlayerState && ytSong === sel) {
+    let st = -1
+    try { st = yt.getPlayerState() } catch (e) {}
+    /* 다음 영상으로 막 바꾼 직후에는 플레이어가 이전 영상의 시간·상태를 잠시 돌려줌: 새 영상이 실제로 올라온 뒤에만 끝을 판단 */
+    if (!ytIsCurrent()) st = -1
+    if (st === 1 && ccOffFor !== ytSong) captionsOff()
+    if (st === 1 && fadePending) { fadePending = false; fadeIn() }
+    if (st === 1 && !fadePending && fadeOutFor !== ytSong && el >= len - FADE_OUT_S && el < len) fadeOut(len - el)
+    else if (st === 1 && fadeOutFor === ytSong && el < len - FADE_OUT_S - 0.5) undoFadeOut()
+    if (st === 0 || (st === 1 && el >= len - 0.2)) playNext()
+  }
+  /* YouTube API 없이 일반 embed로 재생할 때는 끝을 알 수 없어 시계로 판단 */
+  if (!yt && ytBox && el >= len + 1) playNext()
   el = Math.min(Math.max(el, 0), len)
   vids.forEach((v) => {
     v.querySelector('.v-fill').style.width = ((el / len) * 100).toFixed(1) + '%'
-    v.querySelector('.v-time').textContent = KIND[h[3]] + ' · 하이라이트 ' + mmss(el) + ' / ' + mmss(len)
+    const tap = v === ytBox && v.classList.contains('need-tap')
+    v.querySelector('.v-time').textContent = tap ? '영상을 눌러 재생합니다' : KIND[h[3]] + ' · 하이라이트 ' + mmss(el) + ' / ' + mmss(len)
     v.querySelector('.v-t').textContent = SONGS[sel].t
   })
 }
@@ -884,11 +1167,13 @@ const beat = (t) => { const p = (t * 64 / 60) % 1; return Math.exp(-(((p - 0.06)
 const shift = { x: 0, y: 0 }
 let firstFrame = true
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.05)
+  const rawDt = clock.getDelta()
+  const dt = Math.min(rawDt, 0.05)
   const land = innerHeight < 520 && innerWidth >= 640
-  const wx = sel >= 0 && land ? 0.2 : 0, wy = sel >= 0 && !isWide() ? 0.2 : 0
+  const wx = sel >= 0 && land ? freeShiftX() : 0, wy = sel >= 0 && !isWide() ? freeShiftY() : 0
   if (Math.abs(wx - shift.x) > 1e-4 || Math.abs(wy - shift.y) > 1e-4) {
-    const k = REDUCED ? 1 : Math.min(1, dt * 4)
+    /* 실제 흐른 시간 기준(약 0.5초)으로 맞춤: 느린 기기에서도 화면 밀기가 늦게 끝나지 않게 */
+    const k = REDUCED ? 1 : 1 - Math.exp(-rawDt * 6)
     shift.x += (wx - shift.x) * k
     shift.y += (wy - shift.y) * k
     const w = app.clientWidth, h = app.clientHeight
@@ -903,6 +1188,12 @@ function frame() {
     if (k >= 1) tween = null
   }
   controls.update()
+  /* 한 손가락 이동으로 지도 밖으로 멀리 나가지 않게, 시선 중심을 지형 범위 안으로 묶음 */
+  if (!tween) {
+    const tg = controls.target
+    const cx = THREE.MathUtils.clamp(tg.x, -XR, XR), cz = THREE.MathUtils.clamp(tg.z, -ZR, ZR)
+    if (cx !== tg.x || cz !== tg.z) { camera.position.x += cx - tg.x; camera.position.z += cz - tg.z; tg.x = cx; tg.z = cz }
+  }
   const kk = 1 - Math.exp(-dt * 8)
   const bb = REDUCED ? 0 : beat(t)
   const light = isLight()
@@ -955,21 +1246,28 @@ function placeLabels() {
   const dist = camera.position.distanceTo(controls.target)
   /* 무리 이름표: 큰 무리부터 자리를 잡고, 겹치면 위로 비켜 섬 */
   const taken = []
+  /* 세로 휴대폰: 오른쪽 위 조작 버튼 줄 높이에 걸리는 무리 이름은 버튼 왼쪽으로 비켜 놓음 */
+  const cr = isWide() ? null : document.querySelector('.ctrls').getBoundingClientRect()
   moodLabels.forEach((m) => {
-    const [x, y0, z] = scrPt(m.p)
+    const [x0, y0, z] = scrPt(m.p)
     const w = m.w || (m.w = m.el.offsetWidth), h = 18
     let y = y0
+    /* 좁은 화면에서 이름표가 좌우로 잘리지 않게 화면 안쪽으로 밀어 넣음 */
+    let x = Math.min(Math.max(x0, w / 2 + 8), W() - w / 2 - 8)
+    if (cr && y0 > cr.top && y0 - h < cr.bottom + 4) x = Math.min(x, cr.left - w / 2 - 6)
     for (let k = 0; k < 8 && taken.some((q) => x - w / 2 < q[0] + q[2] && x + w / 2 > q[0] && y - h < q[1] + q[3] && y > q[1]); k++) y -= h + 2
     taken.push([x - w / 2, y - h, w, h])
     /* 위쪽 제목 · 버튼 줄과 아래 검색창 자리에는 무리 이름을 띄우지 않음 */
-    const topBand = isWide() ? 96 : 140
-    const show = z < 1 && x > -40 && x < W() + 40 && y > topBand && y < Hh() - 110
+    const topBand = isWide() ? 96 : 84
+    const show = z < 1 && x0 > -40 && x0 < W() + 40 && y > topBand && y < Hh() - 110
     m.el.style.transform = 'translate(-50%,-100%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'
     /* 곡을 고르면 그 곡의 무리 이름만 남기고 나머지는 숨김(흐린 글자를 남기지 않음) */
     const o = sel >= 0 ? (m.k === SONGS[sel].cl ? 0.9 : 0) : dist > 14 ? 1 : 0.85
     m.el.style.opacity = show ? o : 0
+    m.el.style.pointerEvents = show && o > 0 ? 'auto' : 'none'
   })
   const placed = []
+  const blocks = songLabels.length ? obstacles() : []
   songLabels.forEach(({ el, j }, k) => {
     const [x, y, z] = scrPt(songPos[j])
     const w = el.offsetWidth, h = el.offsetHeight
@@ -977,8 +1275,37 @@ function placeLabels() {
     for (let m = 0; m < 6 && placed.some((q) => px < q[0] + q[2] && px + w > q[0] && py < q[1] + q[3] && py + h > q[1]); m++) py -= h + 4
     placed.push([px, py, w, h])
     el.style.transform = 'translate(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px)'
-    el.style.opacity = z < 1 ? 1 : 0
+    /* 제목 · 버튼 · 패널 · 검색창에 겹치는 이름표는 숨김 */
+    const hit = blocks.some((r) => px < r.right && px + w > r.left && py < r.bottom && py + h > r.top)
+    const edge = py < 4 || px < 4 || px + w > W() - 4
+    const on = z < 1 && !hit && !edge
+    el.style.opacity = on ? 1 : 0
+    el.style.pointerEvents = on ? '' : 'none'
   })
+}
+const OBS = ['header', '.tools', '.ctrls', '#panel', '.find label']
+function obstacles() {
+  const out = []
+  OBS.forEach((q) => { const e = document.querySelector(q); if (e && !e.hidden) { const r = e.getBoundingClientRect(); if (r.width && r.height) out.push(r) } })
+  return out
+}
+/* 눕힌 휴대폰: 고른 곡이 왼쪽 빈자리(조작 버튼 · 패널 왼쪽) 가운데에 오도록 */
+function freeShiftX() {
+  const w = app.clientWidth
+  if (panel.hidden) return 0.2
+  const right = Math.min(...['#panel', '.ctrls'].map((q) => { const e = document.querySelector(q); return e ? e.getBoundingClientRect().left : w }))
+  if (!(right > 120)) return 0.2
+  return Math.min(0.4, Math.max(0, (w / 2 - right / 2) / w))
+}
+/* 세로 휴대폰: 고른 곡이 위쪽 버튼 줄과 패널 사이 빈자리에 오도록 화면을 미는 비율 */
+function freeShiftY() {
+  const h = app.clientHeight
+  if (panel.hidden) return 0.2
+  const top = Math.max(...['header', '.tools'].map((q) => { const e = document.querySelector(q); return e ? e.getBoundingClientRect().bottom : 0 }))
+  const bottom = panel.getBoundingClientRect().top
+  if (!(bottom > top + 40)) return 0.2
+  /* 비슷한 곡은 대개 고른 곡 뒤쪽(화면 위)에 있으므로 빈자리의 60% 높이에 둠 */
+  return Math.min(0.4, Math.max(0, (h / 2 - (top + (bottom - top) * 0.6)) / h))
 }
 
 /* ── 라이트 · 다크 전환 ── */
@@ -999,7 +1326,7 @@ function applyTheme() {
   arcMat.blending = L ? THREE.NormalBlending : THREE.AdditiveBlending
   arcMat.needsUpdate = true
   moodLabels.forEach((m) => (m.el.querySelector('i').style.background = moodColor(m.k)))
-  if (sel >= 0) { buildArcs(sel, nb); renderPanel(false) }
+  if (sel >= 0) { buildArcs(arcBase(), nb); renderPanel(false) }
   const tb = $('#theme-btn')
   tb.setAttribute('aria-label', L ? '다크 모드로 바꾸기' : '라이트 모드로 바꾸기')
   tb.setAttribute('title', L ? '다크 모드' : '라이트 모드')
