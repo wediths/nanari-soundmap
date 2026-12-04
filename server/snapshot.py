@@ -20,10 +20,10 @@ def check(d: dict) -> list[str]:
     cids = set()
     for c in cl:
         if c.get("id") not in LETTERS or c["id"] in cids:
-            e.append(f"무리 id 가 이상합니다: {c.get('id')!r}")
+            e.append(f"무드 id 가 올바르지 않습니다: {c.get('id')!r}")
         cids.add(c.get("id"))
         if not c.get("name") or not str(c.get("color", "")).startswith("#"):
-            e.append(f"무리 {c.get('id')}: name · color 가 필요합니다.")
+            e.append(f"무드 {c.get('id')}: name · color 가 필요합니다.")
     songs = d.get("songs")
     if not isinstance(songs, list) or not songs:
         return e + ["songs 가 비어 있습니다."]
@@ -38,7 +38,7 @@ def check(d: dict) -> list[str]:
         if s.get("kind") not in ("group", "solo"):
             e.append(f"{k}: kind 는 group/solo")
         if s.get("cluster") not in cids:
-            e.append(f"{k}: 없는 무리 {s.get('cluster')!r}")
+            e.append(f"{k}: 없는 무드 {s.get('cluster')!r}")
         m = s.get("mix")
         if m is not None and (m.get("with") not in cids or not 0 <= float(m.get("ratio", -1)) <= 0.5):
             e.append(f"{k}: mix 가 이상합니다.")

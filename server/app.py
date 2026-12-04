@@ -161,7 +161,7 @@ def current_published() -> dict | None:
 def public_map(request: Request):
     cur = current_published()
     if not cur:
-        raise HTTPException(404, "아직 공개한 판이 없습니다.")
+        raise HTTPException(404, "아직 공개한 버전이 없습니다.")
     if _cache["log"] != cur["log_id"]:
         with tx() as c:
             r = c.execute("SELECT id, data, sha256 FROM sm.snapshots WHERE id = %s", (cur["snapshot_id"],)).fetchone()
@@ -251,7 +251,7 @@ def get_snapshot(sid: int, a: Actor = Depends(need_actor)):
     with tx() as c:
         r = c.execute("SELECT data::text AS body FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()
     if not r:
-        raise HTTPException(404, "없는 판입니다.")
+        raise HTTPException(404, "없는 버전입니다.")
     return Response(r["body"], media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
@@ -259,7 +259,7 @@ def get_snapshot(sid: int, a: Actor = Depends(need_actor)):
 async def upload_snapshot(request: Request, a: Actor = Depends(need_actor)):
     raw = await request.body()
     if len(raw) > MAX_SNAPSHOT:
-        raise HTTPException(413, "판이 너무 큽니다.")
+        raise HTTPException(413, "버전 파일이 너무 큽니다.")
     try:
         d = json.loads(raw)
     except ValueError:
@@ -287,7 +287,7 @@ class PublishIn(BaseModel):
 def publish(sid: int, body: PublishIn, a: Actor = Depends(need_session)):
     with tx() as c:
         if not c.execute("SELECT 1 FROM sm.snapshots WHERE id = %s", (sid,)).fetchone():
-            raise HTTPException(404, "없는 판입니다.")
+            raise HTTPException(404, "없는 버전입니다.")
         cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
         if cur and cur["snapshot_id"] == sid:
             return {"ok": True, "unchanged": True}

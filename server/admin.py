@@ -249,7 +249,7 @@ class FanGroupIn(BaseModel):
 
 def _check_songs(c, ids: list[int]):
     if len(set(ids)) < 2:
-        raise HTTPException(422, "팬 묶음은 곡 2개 이상")
+        raise HTTPException(422, "팬 시리즈에는 곡을 2개 이상 넣습니다.")
     have = {r["song_id"] for r in c.execute("SELECT song_id FROM sm.map_songs WHERE song_id = ANY(%s)", (ids,))}
     if set(ids) - have:
         raise HTTPException(422, f"지도 곡 목록에 없는 곡: {sorted(set(ids) - have)}")
@@ -265,7 +265,7 @@ def list_fan_groups(a: Actor = Depends(need_actor)):
 @router.post("/fan-groups")
 def add_fan_group(body: FanGroupIn, a: Actor = Depends(need_actor)):
     if not body.name or body.song_ids is None:
-        raise HTTPException(422, "name 과 song_ids 가 필요합니다.")
+        raise HTTPException(422, "시리즈 이름과 곡을 넣습니다.")
     with tx() as c:
         _check_songs(c, body.song_ids)
         r = c.execute("INSERT INTO sm.fan_groups (name, song_ids, updated_by) VALUES (%s, %s, %s) RETURNING id",
@@ -278,7 +278,7 @@ def edit_fan_group(gid: int, body: FanGroupIn, a: Actor = Depends(need_actor)):
     with tx() as c:
         g = c.execute("SELECT id FROM sm.fan_groups WHERE id = %s", (gid,)).fetchone()
         if not g:
-            raise HTTPException(404, "없는 팬 묶음입니다.")
+            raise HTTPException(404, "없는 팬 시리즈입니다.")
         if body.song_ids is not None:
             _check_songs(c, body.song_ids)
         c.execute("""UPDATE sm.fan_groups SET name = coalesce(%s, name), song_ids = coalesce(%s, song_ids),
@@ -312,23 +312,23 @@ def relabel_clusters(sid: int, body: ClustersIn, a: Actor = Depends(need_actor))
     with tx() as c:
         r = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()
         if not r:
-            raise HTTPException(404, "없는 판입니다.")
+            raise HTTPException(404, "없는 버전입니다.")
         d = r["data"]
         have = {x["id"]: x for x in d["clusters"]}
         for x in body.clusters:
             if x.id not in have:
-                raise HTTPException(422, f"이 판에 없는 무리: {x.id}")
+                raise HTTPException(422, f"이 버전에 없는 무드: {x.id}")
             if not HEX.match(x.color) or (x.color_dark and not HEX.match(x.color_dark)):
-                raise HTTPException(422, f"무리 {x.id}: 색은 #rrggbb")
+                raise HTTPException(422, f"무드 {x.id}: 색은 #rrggbb 형식으로 넣습니다.")
             have[x.id].update(name=x.name, color=x.color, color_note=x.color_note, color_dark=x.color_dark)
-        d["version"]["source"] = f"{d['version'].get('source', '')} · 판 {sid}의 무리 이름 · 색 고침"
+        d["version"]["source"] = f"{d['version'].get('source', '')} · 버전 {sid}의 무드 이름 · 색 수정"
         errs = check_snapshot(d)
         if errs:
             raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
         canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         n = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
                          VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                      (d["version"]["label"], body.note[:500] or f"판 {sid}의 무리 이름 · 색 고침", d["schema"], Jsonb(d),
+                      (d["version"]["label"], body.note[:500] or f"버전 {sid}의 무드 이름 · 색 수정", d["schema"], Jsonb(d),
                        sha256(canon), len(d["songs"]), a.label)).fetchone()
     return {"id": n["id"], "from": sid}
 
@@ -386,7 +386,7 @@ def add_show(body: ShowIn, a: Actor = Depends(need_actor)):
     with tx() as c:
         n = c.execute("""INSERT INTO sm.map_shows (schedule_id, note, added_by) VALUES (%s, %s, %s)
                          ON CONFLICT DO NOTHING""", (body.schedule_id, body.note[:300], a.label)).rowcount
-    return {"added": bool(n), "note": "세트리스트를 다시 읽어야 계산에 들어갑니다." if n else "이미 고른 회차입니다."}
+    return {"added": bool(n), "note": "반영 목록에 넣었습니다. 세트리스트를 다시 불러오면 계산에 반영됩니다." if n else "이미 반영 목록에 있는 회차입니다."}
 
 
 @router.post("/shows/{schedule_id}/remove")
@@ -394,8 +394,8 @@ def remove_show(schedule_id: int, a: Actor = Depends(need_actor)):
     with tx() as c:
         n = c.execute("DELETE FROM sm.map_shows WHERE schedule_id = %s", (schedule_id,)).rowcount
     if not n:
-        raise HTTPException(404, "고른 회차가 아닙니다.")
-    return {"removed": True, "note": "세트리스트를 다시 읽어야 계산에서 빠집니다."}
+        raise HTTPException(404, "반영 목록에 없는 회차입니다.")
+    return {"removed": True, "note": "반영 목록에서 뺐습니다. 세트리스트를 다시 불러오면 계산에서 빠집니다."}
 
 
 @router.post("/setlists/sync")
@@ -408,7 +408,7 @@ def sync_setlists(a: Actor = Depends(need_actor)):
         before = {(r["show_no"], r["section_no"]): r["song_ids"] for r in c.execute(
             "SELECT show_no, section_no, song_ids FROM sm.setlist_sections WHERE source = %s", (SIM_SOURCE,))}
     if not sel:
-        raise HTTPException(422, "고른 회차가 없습니다.")
+        raise HTTPException(422, "반영할 공연 회차가 없습니다.")
     with simdb.connect() as sc_:
         secs, spoiler = simdb.setlist_sections(sc_, sel, map_ids)
     got = {x["schedule_id"] for x in secs}
@@ -419,7 +419,7 @@ def sync_setlists(a: Actor = Depends(need_actor)):
         for x in secs:
             c.execute("""INSERT INTO sm.setlist_sections (show_no, section_no, song_ids, source) VALUES (%s, %s, %s, %s)""",
                       (x["schedule_id"], x["section_no"], x["song_ids"], SIM_SOURCE))
-        res = {"shows": len(got), "sections": len(secs), "spoiler_skipped": spoiler, "empty": empty,
+        res = {"shows": len(got), "sections": len(secs), "spoiler_skipped": spoiler, "empty": empty, "ids": sel,
                "changed_sections": sum(1 for k in set(before) | set(after) if before.get(k) != after.get(k))}
         for k, v in (("setlist_source", SIM_SOURCE), ("setlist_sync", res)):
             c.execute("""INSERT INTO sm.app_state (key, value, updated_by) VALUES (%s, %s, %s)

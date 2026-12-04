@@ -37,7 +37,7 @@ def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not lo <= v <= hi:
             e.append(f"{k} 는 {lo}~{hi} 숫자")
     if isinstance(d.get("k"), float) and not float(d["k"]).is_integer():
-        e.append("k(무리 수)는 정수")
+        e.append("무드 개수(k)는 정수로 넣습니다.")
     w = d.get("w")
     if not isinstance(w, dict) or set(w) - set(BLOCKS):
         e.append(f"w 는 블록 이름 → 비중. 블록: {', '.join(BLOCKS)}")
@@ -115,7 +115,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     keep_coords, why = same_layout_input(c, base, ids, st, lin, m.setlist_source)
     if keep_coords:
         P3 = np.array([bmap[s]["p"] for s in ids]); P2 = np.array([bmap[s]["p2"] for s in ids])
-        layout_note = f"기준 판 좌표 그대로 ({why}, ID-20 · ID-23). 기준 판 layout: {base['version'].get('layout')}"
+        layout_note = f"기준 버전 좌표 그대로 ({why}, ID-20 · ID-23). 기준 버전 좌표: {base['version'].get('layout')}"
     else:
         P3, P2 = E.layout(F0)
         layout_note = "UMAP 3D(n_neighbors 12, min_dist 0.35, seed 42, ±9) → 주성분 2축(±9)"
@@ -124,7 +124,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
             P3 = E.align_to(P3, np.array([bmap[s]["p"] for s in bid]), ids, bid)
             if all(bmap[s].get("p2") for s in bid):
                 P2 = E.align_to(P2, np.array([bmap[s]["p2"] for s in bid]), ids, bid)
-            layout_note += ", 기준 판에 맞춰 돌림(ID-18)"
+            layout_note += ", 기준 버전에 맞춰 회전(ID-18)"
 
     l2, kept = letter_map(lab, ids, base)
     nb = E.neighbors(F0, lab, st["cb"])
@@ -143,7 +143,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
         meta_src = "음악 DB"
     else:
         meta = {s: bmap[s] for s in ids if s in bmap}
-        meta_src = "기준 판"
+        meta_src = "기준 버전"
     no_meta = [s for s in ids if s not in meta]
     if no_meta:
         raise ValueError(f"곡 정보가 없는 곡 {no_meta} ({meta_src}에서 찾지 못함)")

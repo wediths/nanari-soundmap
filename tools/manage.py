@@ -59,7 +59,7 @@ def stats():
     with conn() as c:
         n = c.execute("SELECT count(*) FROM sm.snapshots").fetchone()[0]
         live = c.execute("SELECT snapshot_id, action, at FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
-    print(f"판 {n}개, 공개 중: {live[0] if live else '없음'}" + (f" ({live[1]}, {live[2]:%Y-%m-%d %H:%M})" if live else ""))
+    print(f"버전 {n}개, 공개 중: {live[0] if live else '없음'}" + (f" ({live[1]}, {live[2]:%Y-%m-%d %H:%M})" if live else ""))
 
 
 def migrate():
@@ -78,7 +78,7 @@ def seed_shows():
         for x in d["shows"]:
             n += c.execute("""INSERT INTO sm.map_shows (schedule_id, note, added_by) VALUES (%s, %s, 'seed')
                               ON CONFLICT DO NOTHING""", (x["schedule_id"], f"엑셀 공연 {x['excel_show_no']}")).rowcount
-    print(f"셀 공연 {n}개를 넣었습니다(전체 {len(d['shows'])}개 중 새로 넣은 수).")
+    print(f"반영 공연 {n}개를 넣었습니다(전체 {len(d['shows'])}개 중 새로 넣은 수).")
 
 
 def add_snapshot(args):
@@ -95,8 +95,8 @@ def add_snapshot(args):
         for c in d["clusters"]:
             c["color"] = colors["color"][c["id"]]
             c["color_dark"] = colors["color_dark"][c["id"]]
-        d["version"]["source"] = d["version"].get("source", "") + " · 무리 색: 디자인 최종(ID-24)"
-        note += " · 디자인 무리 색"
+        d["version"]["source"] = d["version"].get("source", "") + " · 무드 색: 디자인 최종(ID-24)"
+        note += " · 디자인 무드 색"
     errs = check(d)
     if errs:
         sys.exit("공개본 형식이 맞지 않습니다: " + "; ".join(errs[:10]))
@@ -106,7 +106,7 @@ def add_snapshot(args):
                            VALUES (%s, %s, %s, %s, %s, %s, 'manage.py') RETURNING id""",
                         (d["version"]["label"], note[:500], d["schema"], Jsonb(d), hashlib.sha256(canon.encode()).hexdigest(),
                          len(d["songs"]))).fetchone()[0]
-    print(f"판 {sid}을 넣었습니다({len(d['songs'])}곡). 공개는 관리자 화면 '판'에서 합니다.")
+    print(f"버전 {sid}을 넣었습니다({len(d['songs'])}곡). 공개는 관리자 화면 '버전 · 공개'에서 합니다.")
 
 
 if __name__ == "__main__":
