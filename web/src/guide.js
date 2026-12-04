@@ -15,24 +15,38 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), Math.max(a, b))
 const ease = (t) => 1 - Math.pow(1 - t, 3)
 
 /* api: songPt(i) → [x, y, z] 화면 좌표, pickPeak() · pickSong() → 곡 번호, getSel(), open(i), home(),
-        setListen(bool), hold(bool) 자동 회전 멈춤 · 되돌림, hideHint(), reduced */
+        setListen(bool), hold(bool) 자동 회전 멈춤 · 되돌림, rotate(도) 지도 돌리기, hideHint(), reduced */
 export function createGuide(api) {
   const coarse = matchMedia('(pointer:coarse)').matches
   const STEPS = [
     { id: 'intro', t: '비슷한 노래끼리 모여 봉우리를 이룹니다',
       b: 'DAY6의 노래를 소리와 가사로 견주어 하나의 지형으로 펼쳤습니다. 곡이 많이 모인 곳일수록 높게 솟습니다.' },
+    { id: 'move', t: '지도 움직이기',
+      b: '화면 오른쪽 버튼으로도 확대하고 돌려 볼 수 있습니다.' },
     { id: 'search', t: '곡 제목으로 찾기',
       b: '제목의 일부만 입력해도 찾을 수 있습니다. 결과를 고르면 그 곡이 있는 자리로 지도가 이동합니다.' },
     { id: 'dot', t: '빛나는 점 하나가 곡 하나입니다',
-      b: coarse
-        ? '점을 누르면 곡이 열립니다. 한 손가락으로 끌면 지도가 이동하고, 두 손가락으로 확대하거나 돌려 볼 수 있습니다.'
-        : '점을 누르면 곡이 열립니다. 왼쪽 버튼으로 끌면 지도가 이동하고, 오른쪽 버튼으로 끌면 돌아갑니다. 확대는 휠로 합니다.' },
+      b: '점을 누르면 그 곡의 정보와 비슷한 곡 목록이 열립니다.' },
     { id: 'play', t: '하이라이트 재생',
       b: '곡의 대표 구간을 공식 영상으로 들려 줍니다. 끝나면 비슷한 곡으로 이어서 재생합니다.' },
     { id: 'listen', t: '다른 앱에서 듣기',
       b: '평소 쓰는 음악 앱에서 이 곡을 바로 열 수 있습니다.' },
   ]
   const N = STEPS.length
+
+  /* 지도 움직이기 단계의 동작 그림 3개: 터치 기기는 손가락, 마우스 기기는 마우스 버튼 · 휠을 그림 */
+  const g = (inner) => '<svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>'
+  const mouse = (part) => '<rect x="19" y="12" width="18" height="28" rx="9"/><path d="M28 12v9"/>' +
+    (part === 'L' ? '<path class="gd-hot" d="M28 12a9 9 0 0 0-9 9h9z"/>' : part === 'R' ? '<path class="gd-hot" d="M28 12a9 9 0 0 1 9 9h-9z"/>' : '<rect class="gd-hot gd-wheel" x="26.6" y="15" width="2.8" height="5" rx="1.4"/>')
+  const DEMO = coarse ? [
+    ['이동', '한 손가락으로 끌기', g('<path class="gd-track" d="M12 34h32"/><g class="gd-pan"><circle class="gd-hot" cx="28" cy="34" r="4.5"/><circle class="gd-halo" cx="28" cy="34" r="8"/></g>')],
+    ['확대', '두 손가락 벌리기', g('<path class="gd-track" d="M17 39 39 17"/><circle class="gd-hot gd-pin1" cx="24" cy="32" r="4"/><circle class="gd-hot gd-pin2" cx="32" cy="24" r="4"/>')],
+    ['회전', '두 손가락 돌리기', g('<circle class="gd-track" cx="28" cy="28" r="12"/><g class="gd-rot"><circle class="gd-hot" cx="16" cy="28" r="4"/><circle class="gd-hot" cx="40" cy="28" r="4"/></g>')],
+  ] : [
+    ['이동', '왼쪽 버튼으로 끌기', g('<g class="gd-pan">' + mouse('L') + '</g><path class="gd-track" d="M10 47h36"/>')],
+    ['회전', '오른쪽 버튼으로 끌기', g(mouse('R') + '<path class="gd-arc" d="M12 44a20 9 0 0 0 32 0"/><path class="gd-arc" d="M40.5 47.5 44 44l-4.5-1"/>')],
+    ['확대', '휠 굴리기', g(mouse('W') + '<path class="gd-arc gd-up" d="M43 20v-6m-3 3 3-3 3 3"/><path class="gd-arc gd-dn" d="M43 30v6m-3-3 3 3 3-3"/>')],
+  ]
 
   /* ── DOM ── */
   const root = document.createElement('div')
@@ -67,8 +81,8 @@ export function createGuide(api) {
   const note = document.createElement('div')
   note.className = 'g-note'
   note.innerHTML =
-    '<span class="g-zone" aria-hidden="true"></span><div class="g-head"><span class="g-k">GUIDE</span><svg class="g-route" width="84" height="10" viewBox="0 0 84 10" aria-hidden="true"></svg><span class="g-n"></span></div>' +
-    '<div class="g-copy" aria-live="polite"><h2 class="g-t" id="g-t"></h2><p class="g-b"></p></div>' +
+    '<span class="g-zone" aria-hidden="true"></span><div class="g-head"><span class="g-k">GUIDE</span><svg class="g-route" width="' + (10 + (N - 1) * 18.5) + '" height="10" viewBox="0 0 ' + (10 + (N - 1) * 18.5) + ' 10" aria-hidden="true"></svg><span class="g-n"></span></div>' +
+    '<div class="g-copy" aria-live="polite"><h2 class="g-t" id="g-t"></h2><ul class="g-demo" hidden></ul><p class="g-b"></p></div>' +
     '<div class="g-acts"><button type="button" class="g-skip">건너뛰기</button>' +
     '<button type="button" class="g-prev" aria-label="이전 안내"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5 7 10l5 5"/></svg></button>' +
     '<button type="button" class="g-next"><span>다음</span><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5"/></svg></button></div>'
@@ -76,6 +90,8 @@ export function createGuide(api) {
   root.append(draw, note)
   document.body.appendChild(root)
   const $n = (s) => note.querySelector(s)
+  const demo = $n('.g-demo')
+  demo.innerHTML = DEMO.map(([a, b, svg]) => '<li>' + svg + '<b>' + a + '</b><span>' + b + '</span></li>').join('')
   const route = $n('.g-route'), cnt = $n('.g-n'), tEl = $n('.g-t'), bEl = $n('.g-b'), copy = $n('.g-copy')
   const skipBtn = $n('.g-skip'), prevBtn = $n('.g-prev'), nextBtn = $n('.g-next')
 
@@ -112,6 +128,7 @@ export function createGuide(api) {
       if (z > 1) return null
       return { pt: [x, y], rx: s.id === 'intro' ? (innerWidth < 640 ? 30 : 40) : 15 }
     }
+    if (s.id === 'move') { const es = ['rotl', 'rotr'].map((x) => document.getElementById(x)); const b = box(es); return b && { el: b, rad: rad(es[0], (b[3] - b[1]) / 2) } }
     if (s.id === 'search') { const e = document.querySelector('.find label'); const b = box([e]); return b && { el: b, rad: rad(e, b[3] - b[1]) } }
     if (s.id === 'play') { const e = document.getElementById('play'); const b = box([e]); return b && { el: b, rad: rad(e, b[3] - b[1]) } }
     if (s.id === 'listen') {
@@ -142,6 +159,11 @@ export function createGuide(api) {
       return
     }
     let o = outer(tg)
+    /* 지도 움직이기: 돌리기 버튼이 든 오른쪽 버튼 줄 전체를 피해서 글을 둠 */
+    if (STEPS[at] && STEPS[at].id === 'move') {
+      const c = document.querySelector('.ctrls'), cr = c && c.getBoundingClientRect()
+      if (cr && cr.width) o = [Math.min(o[0], cr.left), Math.min(o[1], cr.top), Math.max(o[2], cr.right), Math.max(o[3], cr.bottom)]
+    }
     /* 곡 패널 안의 버튼을 짚을 때는 패널 전체를 피해서 패널 바깥에 글을 둠 */
     const pn = document.getElementById('panel')
     if (tg.el && pn && !pn.hidden) {
@@ -252,8 +274,10 @@ export function createGuide(api) {
       if (song < 0) song = api.pickSong()
       if (song >= 0) { api.open(song); autoOpened = true }
     }
-    if ((s.id === 'intro' || s.id === 'search' || s.id === 'dot') && autoOpened && api.getSel() === song) { api.home(); autoOpened = false; api.hold(true) }
+    if ((s.id === 'intro' || s.id === 'move' || s.id === 'search' || s.id === 'dot') && autoOpened && api.getSel() === song) { api.home(); autoOpened = false; api.hold(true) }
     if (s.id === 'dot') { if (api.getSel() >= 0) song = api.getSel(); else if (song < 0) song = api.pickSong() }
+    /* 지도 움직이기: 지도를 살짝 돌렸다가 되돌려 실제로 움직이는 모습을 보여 줌 */
+    if (s.id === 'move' && !api.reduced) { later(() => at === k && api.rotate(24), 500); later(() => at === k && api.rotate(-24), 2100) }
     if (s.id === 'listen') later(() => { if (at === k) { api.setListen(true); place() } }, 60)
     selAtStep = api.getSel()
     renderRoute()
@@ -266,6 +290,7 @@ export function createGuide(api) {
     void copy.offsetWidth
     tEl.textContent = s.t
     bEl.textContent = s.b
+    demo.hidden = s.id !== 'move'
     copy.classList.add('in')
     rings.classList.remove('in')
     requestAnimationFrame(() => rings.classList.add('in'))

@@ -598,6 +598,30 @@ body.playing header .cap{display:none}
 @keyframes g-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 #guide .g-t{margin:0;font-size:21px;line-height:29px;font-weight:700;letter-spacing:-.02em;color:#fff;word-break:keep-all}
 #guide .g-b{margin:8px 0 0;font-size:14px;line-height:22px;color:var(--sub2);word-break:keep-all}
+#guide .g-demo{list-style:none;margin:14px 0 2px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#guide .g-demo[hidden]{display:none}
+#guide .g-demo li{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;color:var(--ink)}
+#guide .g-demo svg{color:rgba(255,255,255,.85);margin-bottom:2px}
+#guide .g-demo b{font-size:13px;line-height:18px;font-weight:700}
+#guide .g-demo span{font-size:11.5px;line-height:16px;color:var(--sub);word-break:keep-all}
+#guide .gd-hot{fill:currentColor;stroke:none}
+#guide .gd-halo{stroke-opacity:.35}
+#guide .gd-track,#guide .gd-arc{stroke-opacity:.35}
+#guide .gd-arc{stroke-opacity:.6}
+#guide .gd-pan{animation:gd-pan 2.4s ease-in-out infinite}
+@keyframes gd-pan{0%,100%{transform:translateX(-9px)}50%{transform:translateX(9px)}}
+#guide .gd-pin1{animation:gd-p1 2.2s ease-in-out infinite}#guide .gd-pin2{animation:gd-p2 2.2s ease-in-out infinite}
+@keyframes gd-p1{0%,100%{transform:translate(2px,-2px)}50%{transform:translate(-5px,5px)}}
+@keyframes gd-p2{0%,100%{transform:translate(-2px,2px)}50%{transform:translate(5px,-5px)}}
+#guide .gd-rot{transform-origin:28px 28px;animation:gd-rot 2.6s ease-in-out infinite}
+@keyframes gd-rot{0%,100%{transform:rotate(-25deg)}50%{transform:rotate(35deg)}}
+#guide .gd-wheel{animation:gd-wh 1.6s ease-in-out infinite}
+@keyframes gd-wh{0%,100%{transform:translateY(-1.5px)}50%{transform:translateY(2px)}}
+#guide .gd-up{animation:gd-blink 1.6s ease-in-out infinite}#guide .gd-dn{animation:gd-blink 1.6s ease-in-out .8s infinite}
+@keyframes gd-blink{0%,100%{opacity:.25}50%{opacity:1}}
+:root[data-theme="light"] #guide .g-demo svg{color:#171719}
+:root[data-theme="light"] #guide .g-demo span{color:var(--alt)}
+@media (prefers-reduced-motion:reduce){#guide .g-demo *{animation:none!important}}
 #guide .g-acts{display:flex;align-items:center;gap:8px;margin-top:20px}
 #guide button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #guide .g-skip{margin-right:auto;min-height:44px;padding:0 2px;border:0;background:none;color:var(--sub);font-size:13px;letter-spacing:.01em}
@@ -682,6 +706,8 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
 <div class="ctrls" role="group" aria-label="지도 보기">
   <button id="zin" aria-label="확대" title="확대"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5v10M5 10h10"/></svg></button>
   <button id="zout" aria-label="축소" title="축소"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10h10"/></svg></button>
+  <button id="rotl" aria-label="왼쪽으로 돌리기" title="왼쪽으로 돌리기"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 10a5.4 5.4 0 1 0 1.7-3.9"/><path d="M4.3 3.6v3.2h3.2"/></svg></button>
+  <button id="rotr" aria-label="오른쪽으로 돌리기" title="오른쪽으로 돌리기"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.4 10a5.4 5.4 0 1 1-1.7-3.9"/><path d="M15.7 3.6v3.2h-3.2"/></svg></button>
   <button id="fit" aria-label="지도 전체 보기" title="지도 전체 보기"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4"/></svg></button>
   <span class="csep"></span>
   <button id="home" aria-label="처음 화면으로" title="처음 화면으로"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 10 4l7 5.5"/><path d="M5 8.5V16h10V8.5"/></svg></button>

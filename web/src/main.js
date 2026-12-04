@@ -685,6 +685,14 @@ function fitView() {
   controls.autoRotate = false
   flyTo(tg.clone().add(off), tg, 1.2)
 }
+/* 돌리기 버튼 (2026-12-04): 두 손가락 회전 · 오른쪽 끌기를 몰라도 버튼으로 돌려 볼 수 있게. 한 번에 30도 */
+function rotateBy(deg) {
+  const off = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(deg))
+  controls.autoRotate = false
+  flyTo(controls.target.clone().add(off), controls.target.clone(), 0.6)
+}
+$('#rotl').addEventListener('click', () => rotateBy(30))
+$('#rotr').addEventListener('click', () => rotateBy(-30))
 $('#zin').addEventListener('click', () => zoomBy(0.72))
 $('#zout').addEventListener('click', () => zoomBy(1.38))
 $('#fit').addEventListener('click', fitView)
@@ -1426,6 +1434,7 @@ guide = createGuide({
   open: (i) => { via = ''; choose(i) },
   home: goHome,
   setListen: (o) => setListen(o),
+  rotate: rotateBy,
   hold: (h) => { controls.autoRotate = h ? false : !REDUCED && sel < 0 },
   hideHint,
   reduced: REDUCED,
