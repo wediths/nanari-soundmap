@@ -6,6 +6,18 @@
 const API = typeof __MAP_API__ !== 'undefined' ? __MAP_API__ : 'https://soundmap-api.nanari.today/api/map'
 const URL_EV = API.replace(/\/api\/map$/, '/api/events')
 const FLUSH_MS = 8000
+
+/* 운영자 기기는 기록에서 빼기 (2026-12-04): 주소 끝에 ?nt=1 을 붙여 한 번 열면 그 브라우저는 이후 기록을 보내지 않는다.
+   ?nt=0 으로 열면 다시 보낸다. 주소창에서 nt 는 바로 지운다. */
+const NO_TRACK = (() => {
+  try {
+    const u = new URL(location.href), q = u.searchParams.get('nt')
+    if (q === '1') localStorage.setItem('sm-no-track', '1')
+    else if (q === '0') localStorage.removeItem('sm-no-track')
+    if (q !== null) { u.searchParams.delete('nt'); history.replaceState(history.state, '', u.pathname + u.search + u.hash) }
+    return localStorage.getItem('sm-no-track') === '1'
+  } catch (e) { return false }
+})()
 const MAX_BATCH = 30
 
 const sid = (() => {
@@ -32,6 +44,7 @@ function flush() {
 
 /* k: 종류(visit · select · play · listen_open · listen), s: 곡 번호, v: 고른 경로, svc: 음원 서비스 */
 export function track(k, extra) {
+  if (NO_TRACK) return
   queue.push(Object.assign({ k }, extra || {}))
   if (queue.length >= MAX_BATCH) flush()
   else if (!timer) timer = setTimeout(flush, FLUSH_MS)
