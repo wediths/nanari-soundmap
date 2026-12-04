@@ -460,11 +460,15 @@ async function openSnap(id){
    <div class="kv"><span class="mut">설정</span><span>${esc(d.version.label)}</span><span class="mut">만든 방식</span><span>${esc(d.version.source)}</span>
    <span class="mut">곡 위치</span><span>${esc(d.version.layout||'')}</span><span class="mut">곡 · 무드</span><span>${d.songs.length}곡 · 무드 ${d.clusters.length}개</span></div>
    ${sm?summaryHtml(sm):''}
-   <h3>무드 이름 · 색</h3><table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td></tr><tr class="clSongs"><td></td><td colspan="4" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).sort((a,b)=>(!!a.edge-!!b.edge)||(a.title||title(a.id)).localeCompare(b.title||title(b.id),'ko')).map(x=>esc(x.title||title(x.id))+(x.edge?' <span class="warn">(경계)</span>':'')).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
+   <h3>무드 이름 · 색</h3>
+   <div class="row" id="sugBar" style="margin-bottom:6px"><select id="sugModel"></select><button class="b" id="sugGo">이름 · 색 방향 추천받기</button><button class="b hidden" id="sugUndo">추천 전으로 되돌리기</button><span class="small" id="sugMsg"></span></div>
+   <p class="hint" style="margin:0 0 6px">AI가 무드마다 곡 제목 · 가사 태그 · 진하기를 보고 이름과 색 방향을 추천해 칸을 채웁니다. 저장되지 않으니 확인하고 고친 뒤 아래 <b>이름 · 색만 바꿔 새 버전 만들기</b>를 누릅니다. 곡 제목 · 앨범 · 가사 태그만 보내고 음원 · 가사 원문은 보내지 않습니다.</p>
+   <table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td><td class="sug mut" style="max-width:260px"></td></tr><tr class="clSongs"><td></td><td colspan="5" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).sort((a,b)=>(!!a.edge-!!b.edge)||(a.title||title(a.id)).localeCompare(b.title||title(b.id),'ko')).map(x=>esc(x.title||title(x.id))+(x.edge?' <span class="warn">(경계)</span>':'')).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
    <div class="row" style="margin-top:8px"><button class="b" id="relabel">이름 · 색만 바꿔 새 버전 만들기</button></div>
    <h3>공개</h3>${id===S.liveId?'<p class="mut small">지금 공개 중인 버전입니다.</p>':
    `<input id="pubNote" placeholder="공개 메모 (선택)" style="width:100%;margin-bottom:6px"><button class="b d" id="pub">이 버전 공개</button>${S.me.via!=='session'?'<p class="small warn">공개는 브라우저에서 로그인한 경우에만 할 수 있습니다.</p>':''}`}
    <div id="snapMsg"></div>`;
+  setupSuggest(id);
   $('#relabel').onclick=async()=>{
     const cl=$$('#clEdit tr[data-c]').map(t=>({id:t.dataset.c,name:t.querySelector('.nm').value.trim(),color:t.querySelector('.co').value,color_note:t.querySelector('.cn').value.trim(),color_dark:(d.clusters.find(c=>c.id===t.dataset.c)||{}).color_dark||null}));
     try{const r=await api('POST',`/api/admin/snapshots/${id}/clusters`,{clusters:cl});PG.snap=1;await loadSnaps();openSnap(r.id)}catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
@@ -473,6 +477,39 @@ async function openSnap(id){
     try{const r=await api('POST',`/api/snapshots/${id}/publish`,{note:$('#pubNote').value.trim()});await loadCommon();await loadSnaps();openSnap(id);
       $('#snapMsg').innerHTML=`<div class="msg">${r.action==='rollback'?'예전에 공개했던 버전으로 되돌렸습니다.':'공개했습니다.'}</div>`;tuneReady=false}
     catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
+}
+/* 무드 이름 · 색 방향 추천 (Claude API). 결과는 칸만 채우고 저장하지 않는다 */
+let namerInfo=null;
+async function setupSuggest(id){
+  const sel=$('#sugModel'),go=$('#sugGo'),msg=$('#sugMsg'),undo=$('#sugUndo');
+  try{namerInfo=namerInfo||await api('GET','/api/admin/namer')}catch(e){msg.textContent=e.message;msg.className='small warn';go.disabled=true;return}
+  const keep=localStorage.getItem('sm-namer-model');
+  sel.innerHTML=namerInfo.models.map(m=>`<option value="${esc(m.id)}"${m.id===keep?' selected':''}>${esc(m.label)}</option>`).join('');
+  if(!namerInfo.enabled){go.disabled=true;msg.textContent='서버에 ANTHROPIC_API_KEY가 없어 추천 기능이 꺼져 있습니다.';msg.className='small warn';return}
+  sel.onchange=()=>localStorage.setItem('sm-namer-model',sel.value);
+  let before=null;
+  undo.onclick=()=>{if(!before)return;for(const [cid,v] of Object.entries(before)){const t=$(`#clEdit tr[data-c="${cid}"]`);if(!t)continue;
+      t.querySelector('.nm').value=v.nm;t.querySelector('.cn').value=v.cn;t.querySelector('.sug').textContent='';t.querySelectorAll('.nm,.cn').forEach(x=>x.style.background='')}
+    before=null;undo.classList.add('hidden');msg.textContent='추천 전으로 되돌렸습니다.';msg.className='small ok'};
+  go.onclick=async()=>{
+    go.disabled=sel.disabled=true;msg.className='small';const t0=Date.now();
+    try{
+      const j=await api('POST',`/api/admin/snapshots/${id}/suggest-names`,{model:sel.value});let r;
+      while(true){msg.textContent=`추천받는 중입니다 · ${Math.round((Date.now()-t0)/1000)}초`;await new Promise(f=>setTimeout(f,2000));
+        if(snapSel!==id)return;r=await api('GET','/api/admin/suggest-names/'+j.job);if(r.status!=='running')break}
+      if(r.status!=='done')throw new Error(r.error||'추천하지 못했습니다.');
+      before=before||Object.fromEntries($$('#clEdit tr[data-c]').map(t=>[t.dataset.c,{nm:t.querySelector('.nm').value,cn:t.querySelector('.cn').value}]));
+      let n=0;
+      for(const m of r.result.moods){const t=$(`#clEdit tr[data-c="${m.id}"]`);if(!t)continue;n++;
+        const nm=t.querySelector('.nm'),cn=t.querySelector('.cn');
+        if(m.name&&!m.keep){nm.value=m.name;nm.style.background='#fff6d6'}
+        if(m.color_note){cn.value=m.color_note;cn.style.background='#fff6d6'}
+        t.querySelector('.sug').textContent=(m.keep?'지금 이름 유지 추천. ':'')+m.reason}
+      undo.classList.remove('hidden');
+      msg.textContent=`무드 ${n}개 추천을 채웠습니다 (${r.result.model}, ${Math.round((Date.now()-t0)/1000)}초). 노란 칸이 바뀐 곳입니다.`;msg.className='small ok';
+    }catch(e){msg.textContent=e.message;msg.className='small warn'}
+    finally{go.disabled=sel.disabled=false}
+  };
 }
 function summaryHtml(sm){
   const li=a=>a&&a.length?a.length:0;

@@ -334,6 +334,66 @@ def relabel_clusters(sid: int, body: ClustersIn, a: Actor = Depends(need_actor))
     return {"id": n["id"], "from": sid}
 
 
+# ── 무드 이름 · 색 방향 추천 (Claude API, 2026-12-04) ──────────
+# 오래 걸릴 수 있어(모델에 따라 1분 넘게) 뒤에서 돌리고 화면은 결과를 다시 묻는다.
+# 저장하지 않는다. 결과는 서버 메모리에 잠시만 둔다(서버를 다시 켜면 사라짐).
+
+class SuggestIn(BaseModel):
+    model: str
+
+
+_sug: dict[str, dict] = {}
+_sug_lock = threading.Lock()
+
+
+@router.get("/namer")
+def namer_info(a: Actor = Depends(need_actor)):
+    from server import namer
+    return {"enabled": namer.enabled(), "models": namer.MODELS}
+
+
+@router.post("/snapshots/{sid}/suggest-names")
+def suggest_names(sid: int, body: SuggestIn, a: Actor = Depends(need_actor)):
+    from server import namer
+    if body.model not in namer.MODEL_IDS:
+        raise HTTPException(422, "고를 수 없는 모델입니다.")
+    if not namer.enabled():
+        raise HTTPException(503, "서버에 ANTHROPIC_API_KEY 가 없어 추천 기능이 꺼져 있습니다.")
+    with tx() as c:
+        r = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "없는 버전입니다.")
+    import secrets
+    jid = secrets.token_hex(8)
+    with _sug_lock:
+        if sum(1 for j in _sug.values() if j["status"] == "running") >= 3:
+            raise HTTPException(429, "추천이 이미 여러 개 돌고 있습니다. 끝난 뒤 다시 누릅니다.")
+        for k in [k for k, j in _sug.items() if j["status"] != "running"][:-20]:
+            _sug.pop(k, None)
+        _sug[jid] = {"status": "running", "snapshot": sid, "model": body.model, "by": a.label}
+
+    def _go(d=r["data"], model=body.model):
+        try:
+            res = namer.suggest(d, model)
+            _sug[jid].update(status="done", result=res)
+        except namer.NamerError as e:
+            _sug[jid].update(status="error", error=str(e))
+        except Exception:
+            traceback.print_exc()
+            _sug[jid].update(status="error", error="추천하지 못했습니다. 서버 로그를 확인합니다.")
+
+    threading.Thread(target=_go, daemon=True).start()
+    return {"job": jid, "status": "running"}
+
+
+@router.get("/suggest-names/{jid}")
+def suggest_status(jid: str, a: Actor = Depends(need_actor)):
+    j = _sug.get(jid)
+    if not j:
+        raise HTTPException(404, "추천 작업을 찾지 못했습니다. 다시 누릅니다.")
+    return {k: v for k, v in j.items() if k != "by"}
+
+
 # ── 셀 공연 · 세트리스트 (ID-23) ────────────────────────
 # 셀 공연은 관리자가 고르고(sm.map_shows), 세트리스트 내용은 음악 DB에서 읽는다(읽기만).
 # 읽은 결과는 sm.setlist_sections 에 source 'sim' 으로 넣고, 그 뒤 계산은 이 출처를 쓴다.
