@@ -314,13 +314,16 @@ function renderPreview(){
 }
 $('#clCopy').onclick=async()=>{
   const r=S.prev,m=$('#clCopyMsg');if(!r){m.textContent='미리보기를 불러온 뒤 다시 눌러 주십시오.';m.className='small warn';return}
-  const lines=[];
-  for(const c of r.clusters){const nm=c.name||c.id;
-    r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>(a.edge-b.edge)||title(a.id).localeCompare(title(b.id),'ko')).forEach(s=>lines.push(`${nm}${s.edge?' (경계)':''}, ${title(s.id)}`))}
-  const txt=lines.join('\n');
+  // 이름이 없거나 다른 무드와 같으면(새 무드는 모두 '이름 정하기 전') 글자를 붙여 구분한다. 무드 사이는 빈 줄
+  const cnt={};for(const c of r.clusters){const k=c.name||'';cnt[k]=(cnt[k]||0)+1}
+  const blocks=[];let nSong=0;
+  for(const c of r.clusters){const nm=!c.name?c.id:(cnt[c.name]>1?`${c.id} ${c.name}`:c.name);
+    const ls=r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>(a.edge-b.edge)||title(a.id).localeCompare(title(b.id),'ko')).map(s=>`${nm}${s.edge?' (경계)':''}, ${title(s.id)}`);
+    nSong+=ls.length;if(ls.length)blocks.push(ls.join('\n'))}
+  const txt=blocks.join('\n\n');
   try{await navigator.clipboard.writeText(txt)}
   catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
-  m.textContent=`${lines.length}줄을 복사했습니다.`;m.className='small ok'};
+  m.textContent=`무드 ${blocks.length}개 · ${nSong}곡을 복사했습니다.`;m.className='small ok'};
 $('#clTable').onclick=e=>{const d=e.target.closest('[data-song]');if(d){pick(+d.dataset.song);return}
   const t=e.target.closest('[data-cl]');if(!t)return;S.mood=S.mood===t.dataset.cl?null:t.dataset.cl;renderPreview()};
 $('#changed').onclick=e=>{const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
