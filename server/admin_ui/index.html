@@ -118,7 +118,8 @@ tr.click{cursor:pointer}
   <div class="side-r">
    <div class="card hidden" id="songCard"><div id="songDetail" class="small"></div></div>
    <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small"></div></div>
-   <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p><table id="clTable" class="small"></table></div>
+   <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p>
+    <div class="row" style="margin-bottom:6px"><button class="b" id="clCopy">무드별 곡 목록 복사</button><span class="small" id="clCopyMsg"></span></div><table id="clTable" class="small"></table></div>
    <div class="card"><h2>무드가 바뀐 곡</h2><div class="list small" id="changed"></div></div>
    <div class="card"><h2>설정 저장 · 시안 만들기</h2>
     <input id="setName" placeholder="설정 이름" style="width:100%;margin-bottom:6px">
@@ -305,6 +306,15 @@ function renderPreview(){
   $('#changed').innerHTML=ch.length?ch.map(s=>`<div class="click" data-song="${s.id}">${esc(title(s.id))} <span class="mut">${L[s.id].cluster} → ${s.cluster}</span></div>`).join(''):'<span class="mut">없음</span>';
   drawMap();if(S.sel)detail(S.sel);
 }
+$('#clCopy').onclick=async()=>{
+  const r=S.prev,m=$('#clCopyMsg');if(!r){m.textContent='미리보기를 불러온 뒤 다시 눌러 주십시오.';m.className='small warn';return}
+  const lines=[];
+  for(const c of r.clusters){const nm=c.name||c.id;
+    r.songs.filter(s=>s.cluster===c.id).map(s=>title(s.id)).sort((a,b)=>a.localeCompare(b,'ko')).forEach(t=>lines.push(`${nm}, ${t}`))}
+  const txt=lines.join('\n');
+  try{await navigator.clipboard.writeText(txt)}
+  catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+  m.textContent=`${lines.length}줄을 복사했습니다.`;m.className='small ok'};
 $('#clTable').onclick=e=>{const d=e.target.closest('[data-song]');if(d){pick(+d.dataset.song);return}
   const t=e.target.closest('[data-cl]');if(!t)return;S.mood=S.mood===t.dataset.cl?null:t.dataset.cl;renderPreview()};
 $('#changed').onclick=e=>{const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
