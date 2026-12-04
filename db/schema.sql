@@ -176,6 +176,9 @@ CREATE TABLE IF NOT EXISTS sm.map_shows (
   added_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- 회차 안에서 계산에 넣지 않을 세트리스트 항목(음악 DB setlist_entry.entry_id). 새로 생긴 항목은 기본으로 들어간다.
+ALTER TABLE sm.map_shows ADD COLUMN IF NOT EXISTS skip_entries bigint[] NOT NULL DEFAULT '{}';
+
 -- 작은 설정값(지금 쓰는 세트리스트 출처 등)
 CREATE TABLE IF NOT EXISTS sm.app_state (
   key        text PRIMARY KEY,

@@ -103,7 +103,8 @@ def schedules(c) -> list[dict]:
         ORDER BY sc.show_date, sc.schedule_id""").fetchall()
 
 
-def setlist_sections(c, schedule_ids: list[int], map_ids: list[int] | None = None) -> tuple[list[dict], list[int]]:
+def setlist_sections(c, schedule_ids: list[int], map_ids: list[int] | None = None,
+                     skip_entries: list[int] | None = None) -> tuple[list[dict], list[int]]:
     """고른 회차의 구역별 곡. 같은 원곡을 가진 곡은 지도에 있는 곡 번호로 모은다(예: Finale 싱글 138 → 지도의 THE BEST DAY2 139).
     돌려줌: (구역 목록, 스포일러 금지라 뺀 회차)"""
     spoiler = [r["schedule_id"] for r in c.execute(
@@ -113,8 +114,9 @@ def setlist_sections(c, schedule_ids: list[int], map_ids: list[int] | None = Non
     rows = c.execute("""
         SELECT x.schedule_id, x.section_no, e.song_id FROM setlist_section x JOIN setlist_entry e USING (section_id)
         WHERE x.schedule_id = ANY(%s) AND NOT (x.schedule_id = ANY(%s)) AND e.item_type = '곡' AND e.song_id IS NOT NULL
-          AND e.performance <> ALL(%s)
-        ORDER BY x.schedule_id, x.section_no, e.order_no""", (schedule_ids, spoiler, list(SKIP_PERFORMANCE))).fetchall()
+          AND e.performance <> ALL(%s) AND e.entry_id <> ALL(%s)
+        ORDER BY x.schedule_id, x.section_no, e.order_no""",
+        (schedule_ids, spoiler, list(SKIP_PERFORMANCE), list(skip_entries or []))).fetchall()
     secs: dict[tuple, list] = {}
     for r in rows:
         ids = secs.setdefault((r["schedule_id"], r["section_no"]), [])
@@ -123,3 +125,29 @@ def setlist_sections(c, schedule_ids: list[int], map_ids: list[int] | None = Non
         if s not in ids:
             ids.append(s)
     return [{"schedule_id": k[0], "section_no": k[1], "song_ids": v} for k, v in secs.items()], spoiler
+
+
+def show_setlist(c, schedule_id: int, map_ids: list[int]) -> list[dict]:
+    """한 회차의 세트리스트 전체(관리자 화면에서 곡을 고르는 용도). 지도 곡 번호로 맞춘 map_song_id 와 자동으로 빠지는 이유를 함께 준다."""
+    root = root_map(c)
+    to_map = {root.get(m, m): m for m in map_ids}
+    rows = c.execute("""
+        SELECT e.entry_id, x.section_no, x.name AS section_name, e.order_no, e.item_type, e.song_id,
+               coalesce(s.title, e.title_text, CASE WHEN e.cover_song_id IS NOT NULL THEN '커버곡' END, e.item_type) AS title,
+               e.performance, e.is_encore
+        FROM setlist_section x JOIN setlist_entry e USING (section_id) LEFT JOIN song s ON s.song_id = e.song_id
+        WHERE x.schedule_id = %s ORDER BY x.section_no, e.order_no""", (schedule_id,)).fetchall()
+    out = []
+    for r in rows:
+        m = None
+        if r["song_id"] is not None:
+            m = to_map.get(root.get(r["song_id"], r["song_id"]))
+        auto = None
+        if r["item_type"] != "곡":
+            auto = "곡 아님"
+        elif r["performance"] in SKIP_PERFORMANCE:
+            auto = r["performance"]
+        elif m is None:
+            auto = "지도에 없는 곡"
+        out.append({**r, "map_song_id": m, "auto_skip": auto})
+    return out
