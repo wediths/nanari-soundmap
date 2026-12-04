@@ -423,8 +423,13 @@ const tip = $('#tip')
 const status = $('#status')
 
 /* ── 크기 ── */
+/* 화면 크기가 바뀌면 다시 잼. 아이폰 크롬은 주소창이 접히거나 화면을 돌리거나 탭을 오갈 때
+   resize 이벤트가 빠지기도 해서(2026-12-04 확인: 점이 위아래로 눌려 보임) 매 프레임 크기도 함께 확인함 */
+let sizeW = 0, sizeH = 0
 function resize() {
   const w = app.clientWidth, h = app.clientHeight
+  if (!w || !h) return
+  sizeW = w; sizeH = h
   renderer.setSize(w, h)
   camera.aspect = w / h
   /* 좁은 화면: 조금 더 물러나서 보기 */
@@ -433,6 +438,9 @@ function resize() {
   haloMat.uniforms.uScale.value = h * renderer.getPixelRatio() * 0.9
 }
 addEventListener('resize', resize)
+if (window.visualViewport) visualViewport.addEventListener('resize', resize)
+addEventListener('orientationchange', () => setTimeout(resize, 300))
+addEventListener('pageshow', resize)
 resize()
 
 /* ── 카메라 이동 ── */
@@ -1175,6 +1183,7 @@ const beat = (t) => { const p = (t * 64 / 60) % 1; return Math.exp(-(((p - 0.06)
 const shift = { x: 0, y: 0 }
 let firstFrame = true
 function frame() {
+  if (app.clientWidth !== sizeW || app.clientHeight !== sizeH || renderer.domElement.clientWidth !== sizeW || renderer.domElement.clientHeight !== sizeH) resize()
   const rawDt = clock.getDelta()
   const dt = Math.min(rawDt, 0.05)
   const land = innerHeight < 520 && innerWidth >= 640
