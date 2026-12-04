@@ -418,22 +418,32 @@ class SkipIn(BaseModel):
 
 @router.post("/shows/{schedule_id}/entries")
 def save_show_entries(schedule_id: int, body: SkipIn, a: Actor = Depends(need_actor)):
-    """회차 안에서 계산에 넣지 않을 항목을 저장한다. 세트리스트를 다시 불러와야 계산에 반영된다."""
+    """회차에서 고른 곡을 저장한다. 고를 수 있는 곡 중 skip_entries 에 없는 곡이 하나라도 있으면 반영 목록에 넣고(없으면 더함),
+    하나도 없으면 반영 목록에서 뺀다. 세트리스트를 다시 불러와야 계산에 반영된다."""
     _need_sim()
+    with tx() as c:
+        map_ids = [r["song_id"] for r in c.execute("SELECT song_id FROM sm.map_songs")]
     with simdb.connect() as sc_:
-        have = {r["entry_id"] for r in sc_.execute(
-            """SELECT e.entry_id FROM setlist_entry e JOIN setlist_section x USING (section_id) WHERE x.schedule_id = %s""",
-            (schedule_id,))}
+        if not sc_.execute("SELECT 1 FROM schedule WHERE schedule_id = %s", (schedule_id,)).fetchone():
+            raise HTTPException(404, "음악 DB에 없는 회차입니다.")
+        entries = simdb.show_setlist(sc_, schedule_id, map_ids)
+    have = {e["entry_id"] for e in entries}
     bad = sorted(set(body.skip_entries) - have)
     if bad:
         raise HTTPException(422, f"이 회차에 없는 세트리스트 항목입니다: {bad[:5]}")
+    selectable = {e["entry_id"] for e in entries if not e["auto_skip"]}
+    skip = sorted(set(body.skip_entries) & selectable)
+    kept = len(selectable) - len(skip)
     with tx() as c:
-        n = c.execute("UPDATE sm.map_shows SET skip_entries = %s WHERE schedule_id = %s",
-                      (sorted(set(body.skip_entries)), schedule_id)).rowcount
-    if not n:
-        raise HTTPException(404, "반영 목록에 없는 회차입니다. 먼저 반영 칸을 켭니다.")
-    return {"saved": True, "skipped": len(set(body.skip_entries)),
-            "note": "저장했습니다. 세트리스트를 다시 불러오면 계산에 반영됩니다."}
+        if kept == 0:
+            n = c.execute("DELETE FROM sm.map_shows WHERE schedule_id = %s", (schedule_id,)).rowcount
+            return {"picked": False, "kept": 0, "skipped": len(skip),
+                    "note": ("고른 곡이 없어 반영 목록에서 뺐습니다." if n else "고른 곡이 없습니다.") + " 세트리스트를 다시 불러오면 계산에 반영됩니다."}
+        c.execute("""INSERT INTO sm.map_shows (schedule_id, note, added_by, skip_entries) VALUES (%s, '', %s, %s)
+                     ON CONFLICT (schedule_id) DO UPDATE SET skip_entries = EXCLUDED.skip_entries""",
+                  (schedule_id, a.label, skip))
+    return {"picked": True, "kept": kept, "skipped": len(skip),
+            "note": f"{kept}곡을 반영하도록 저장했습니다. 세트리스트를 다시 불러오면 계산에 반영됩니다."}
 
 
 @router.post("/setlists/sync")
