@@ -106,6 +106,13 @@ def _msg(e) -> str:
     return str(getattr(e, "message", "") or e)[:300]
 
 
+NO_CREDIT = "Anthropic 계정의 크레딧이 부족합니다. platform.claude.com 의 Plans & Billing 에서 크레딧을 충전한 뒤 다시 누릅니다."
+
+
+def _no_credit(e) -> bool:
+    return "credit balance" in _msg(e).lower()
+
+
 def suggest(d: dict, model: str) -> dict:
     if model not in MODEL_IDS:
         raise NamerError("고를 수 없는 모델입니다.")
@@ -125,6 +132,8 @@ def suggest(d: dict, model: str) -> dict:
                 r = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
             except anthropic.BadRequestError as e:
                 # 거절 대비 기능(fallbacks)을 받지 않는 계정 · 모델이면 그 기능 없이 한 번 더
+                if _no_credit(e):
+                    raise NamerError(NO_CREDIT)
                 print(f"[namer] fallbacks 400, 없이 다시: {_msg(e)}", flush=True)
         if r is None:
             r = client.messages.create(**kw)
@@ -138,6 +147,8 @@ def suggest(d: dict, model: str) -> dict:
         raise NamerError("요청이 많아 잠시 막혔습니다. 조금 뒤 다시 누릅니다.")
     except anthropic.APIStatusError as e:
         print(f"[namer] {model} {e.status_code}: {_msg(e)}", flush=True)
+        if _no_credit(e):
+            raise NamerError(NO_CREDIT)
         raise NamerError(f"추천 서버 오류입니다 ({e.status_code}): {_msg(e)}")
     except anthropic.APIConnectionError:
         raise NamerError("추천 서버에 연결하지 못했습니다.")
