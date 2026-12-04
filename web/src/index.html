@@ -21,6 +21,7 @@
 <script>
   window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
 </script>
+<!-- 방문 통계(Vercel Web Analytics). 광고 차단기가 막아도 지도는 열려야 하므로, 아래 오류 감시는 app.js 오류만 봄 -->
 <script defer src="/_vercel/insights/script.js"></script>
 <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
@@ -762,7 +763,7 @@ if(boot)boot.remove();fail.hidden=false;document.getElementById('fail-retry').fo
 window.__smReady=function(){if(ready||failed)return;ready=true;if(!boot)return;boot.classList.add('done');setTimeout(function(){boot.remove()},700)};
 var nt=null;window.__smNotice=function(text){var n=document.getElementById('notice');n.textContent=text;n.hidden=false;clearTimeout(nt);nt=setTimeout(function(){n.hidden=true},5000)};
 document.getElementById('fail-retry').addEventListener('click',function(){location.reload()});
-addEventListener('error',function(e){if(!ready&&e&&(e.error||(e.target&&e.target.tagName==='SCRIPT')))window.__smFail('load')},true);
+addEventListener('error',function(e){var t=e&&e.target,app=/\/app\.js(\?|$)/;if(!ready&&e&&((e.error&&app.test(e.filename||''))||(t&&t.tagName==='SCRIPT'&&app.test(t.src||''))))window.__smFail('load')},true);
 setTimeout(function(){if(!ready)window.__smFail('load')},20000);
 })();
 </script>
