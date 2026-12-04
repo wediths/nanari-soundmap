@@ -21,7 +21,7 @@ const THEME = {
 }
 /* 저장한 테마, 없으면 기기 설정 (BD-18) */
 let theme = (() => { try { return localStorage.getItem('nanari-terrain-theme') } catch (e) { return null } })()
-if (!THEME[theme]) theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+if (!THEME[theme]) theme = 'dark'
 document.documentElement.dataset.theme = theme
 const isLight = () => theme === 'light'
 /* 넓은 배치(오른쪽 패널): 가로 900 이상, 또는 가로로 눕힌 휴대폰처럼 낮고 넓은 화면 */

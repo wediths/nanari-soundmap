@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b0c11">
 <script>/* 테마: 저장한 값, 없으면 기기 설정 (BD-18) */
-(function(){var t=null;try{t=localStorage.getItem("nanari-terrain-theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";document.documentElement.dataset.theme=t})()</script>
+(function(){var t=null;try{t=localStorage.getItem("nanari-terrain-theme")}catch(e){}if(t!=="light"&&t!=="dark")t="dark";document.documentElement.dataset.theme=t})()</script>
 <title>소리의 지형 · NANARI SOUND MAP</title>
 <meta name="description" content="DAY6의 186곡을 분위기에 따라 모아 그린 지도. 한 곡에서 출발해 비슷한 곡을 따라 새 곡을 발견합니다.">
 <meta property="og:type" content="website">
