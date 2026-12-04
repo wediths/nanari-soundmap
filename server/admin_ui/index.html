@@ -118,7 +118,7 @@ tr.click{cursor:pointer}
   <div class="side-r">
    <div class="card hidden" id="songCard"><div id="songDetail" class="small"></div></div>
    <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small"></div></div>
-   <div class="card"><h2>무드</h2><table id="clTable" class="small"></table></div>
+   <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p><table id="clTable" class="small"></table></div>
    <div class="card"><h2>무드가 바뀐 곡</h2><div class="list small" id="changed"></div></div>
    <div class="card"><h2>설정 저장 · 시안 만들기</h2>
     <input id="setName" placeholder="설정 이름" style="width:100%;margin-bottom:6px">
@@ -297,11 +297,16 @@ function renderPreview(){
    <span class="mut">비슷한 곡 10개 중 그대로인 곡</span><span>평균 ${sm.near_same_avg??'-'}개</span>
    <span class="mut">비슷한 곡이 절반 넘게 바뀐 곡</span><span>${sm.near_mostly_changed}곡</span></div>
    <p class="small ${sm.coords_kept?'ok':'mut'}">${sm.coords_kept?'공개 중인 지도와 설정 · 데이터가 같습니다. 시안을 만들면 곡 위치도 그대로입니다.':(sm.same_as_base_setting?'설정은 같지만 계산 데이터(세트리스트 등)가 바뀌었습니다.':'설정이 다릅니다.')+' 시안을 만들면 곡 위치를 새로 계산해 지금 지도 방향에 맞춥니다(30초 안팎).'}</p>`;
-  $('#clTable').innerHTML='<tr><th>무드</th><th>곡 수</th><th>이전과 같은 곡</th></tr>'+r.clusters.map(c=>`<tr><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.kept??'-'}</td></tr>`).join('');
+  if(S.mood&&!r.clusters.some(c=>c.id===S.mood))S.mood=null;
+  $('#clTable').innerHTML='<tr><th>무드</th><th>곡 수</th><th>이전과 같은 곡</th></tr>'+r.clusters.map(c=>{const on=S.mood===c.id;
+    const list=on?r.songs.filter(s=>s.cluster===c.id).sort((a,b)=>title(a.id).localeCompare(title(b.id),'ko')).map(s=>{const was=L[s.id]&&L[s.id].cluster!==s.cluster?` <span class="mut">${L[s.id].cluster}에서 옴</span>`:'';return `<div class="click" data-song="${s.id}">${esc(title(s.id))}${was}</div>`}).join(''):'';
+    return `<tr class="click${on?' on':''}" data-cl="${esc(c.id)}"><td><span class="dot" style="background:${esc(c.color)}"></span>${esc(c.id)} ${esc(c.name)}${c.needs_name?' <span class="warn">이름 확인</span>':''}</td><td>${c.n}</td><td>${c.kept??'-'}</td></tr>${on?`<tr><td colspan="3"><div class="list">${list}</div></td></tr>`:''}`}).join('');
   const ch=r.songs.filter(s=>L[s.id]&&L[s.id].cluster!==s.cluster);
   $('#changed').innerHTML=ch.length?ch.map(s=>`<div class="click" data-song="${s.id}">${esc(title(s.id))} <span class="mut">${L[s.id].cluster} → ${s.cluster}</span></div>`).join(''):'<span class="mut">없음</span>';
   drawMap();if(S.sel)detail(S.sel);
 }
+$('#clTable').onclick=e=>{const d=e.target.closest('[data-song]');if(d){pick(+d.dataset.song);return}
+  const t=e.target.closest('[data-cl]');if(!t)return;S.mood=S.mood===t.dataset.cl?null:t.dataset.cl;renderPreview()};
 $('#changed').onclick=e=>{const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
 const liveMap=()=>S.live?Object.fromEntries(S.live.songs.map(s=>[s.id,s])):{};
 function pick(id){S.sel=id;drawMap();detail(id)}
@@ -317,7 +322,7 @@ function findSongs(){
 }
 $('#mapQ').oninput=findSongs;
 $('#mapQ').onkeydown=e=>{if(e.key==='Enter'&&S.match.length){pick(S.match[0])}};
-$('#mapClear').onclick=()=>{$('#mapQ').value='';S.match=[];S.sel=null;$('#mapQn').textContent='';drawMap();detail(null)};
+$('#mapClear').onclick=()=>{$('#mapQ').value='';S.match=[];S.sel=null;if(S.mood){S.mood=null;renderPreview()}$('#mapQn').textContent='';drawMap();detail(null)};
 
 /* 지도: 지금 공개 중인 곡 위치(3D 공간 또는 이용자 화면의 2D 지도)에 미리보기 무드 색. 예전 작업판과 같은 Plotly 차트 */
 let view='3d';
@@ -329,14 +334,14 @@ function drawMap(){
   const pv=S.prev?Object.fromEntries(S.prev.songs.map(s=>[s.id,s])):{},col=S.prev?Object.fromEntries(S.prev.clusters.map(c=>[c.id,c.color])):{};
   const lcol=Object.fromEntries(S.live.clusters.map(c=>[c.id,c.color]));
   const P=s=>is3?s.p:(s.p2||[s.p[0],s.p[1]]);
-  const dim=S.match.length>0,mset=new Set(S.match);
   const clOf=s=>pv[s.id]?pv[s.id].cluster:s.cluster;
+  const dim=S.match.length>0||!!S.mood,mset=new Set(S.match),lit=s=>mset.has(s.id)||(S.mood&&clOf(s)===S.mood);
   const tr={type:is3?'scatter3d':'scatter',mode:'markers',customdata:songs.map(s=>s.id),
     x:songs.map(s=>P(s)[0]),y:songs.map(s=>P(s)[1]),
     text:songs.map(s=>{const q=pv[s.id];return `<b>${esc(title(s.id))}</b><br>무드 ${s.cluster}${q&&q.cluster!==s.cluster?' → '+q.cluster:''}`}),
     hovertemplate:'%{text}<extra></extra>',
     marker:{size:songs.map(s=>(is3?4:7)+s.size*(is3?1.1:1.6)),
-      color:songs.map(s=>{const c=(pv[s.id]?col[clOf(s)]:lcol[s.cluster])||'#999999';return rgba(c,dim&&!mset.has(s.id)?.15:.9)}),
+      color:songs.map(s=>{const c=(pv[s.id]?col[clOf(s)]:lcol[s.cluster])||'#999999';return rgba(c,dim&&!lit(s)?.12:.9)}),
       symbol:songs.map(s=>pv[s.id]&&pv[s.id].cluster!==s.cluster?'diamond':'circle'),
       line:{width:is3?0:1,color:'#ffffff'}}};
   if(is3)tr.z=songs.map(s=>P(s)[2]);
