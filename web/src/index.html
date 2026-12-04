@@ -554,6 +554,8 @@ body.playing header .cap{display:none}
   :root[data-theme] .p-acts{bottom:12px}
   :root[data-theme="light"] .p-acts{bottom:16px}
 }
+/* 검색 중에는 검색창 · 결과 목록을 곡 패널 · 떠 있는 영상보다 위로 (2026-12-04, 곡 패널이 결과 목록을 가리던 문제) */
+:root[data-theme] .find:focus-within,:root[data-theme] .find:has(#res:not([hidden])){z-index:9}
 </style>
 </head>
 <body>
