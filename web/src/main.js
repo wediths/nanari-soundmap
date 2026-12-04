@@ -790,7 +790,6 @@ function setList(open, back = true) {
   listDlg.hidden = !open
   if (open) { setMenu(false); renderList(); $('#list-close').focus() } else if (back) menuBtn.focus()
 }
-$('#open-list').addEventListener('click', () => setList(true))
 $('#list-close').addEventListener('click', () => setList(false))
 listDlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setList(false) } else trapTab(listDlg, e) })
 listDlg.addEventListener('pointerdown', (e) => { if (e.target === listDlg) setList(false) })
