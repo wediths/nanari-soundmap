@@ -467,7 +467,7 @@ async function openSnap(id){
    <h3>무드 이름 · 색</h3>
    <div class="row" id="sugBar" style="margin-bottom:6px"><select id="sugModel"></select><button class="b" id="sugGo">이름 · 색 방향 추천받기</button><button class="b hidden" id="sugUndo">추천 전으로 되돌리기</button><span class="small" id="sugMsg"></span></div>
    <p class="hint" style="margin:0 0 6px">AI가 무드마다 곡 제목 · 가사 태그 · 진하기를 보고 이름과 색 방향을 추천해 칸을 채웁니다. 저장되지 않으니 확인하고 고친 뒤 아래 <b>이름 · 색만 바꿔 새 버전 만들기</b>를 누릅니다. 곡 제목 · 앨범 · 가사 태그만 보내고 음원 · 가사 원문은 보내지 않습니다.</p>
-   <table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td><input class="co" type="color" value="${esc(c.color)}"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td><td class="sug mut" style="max-width:260px"></td></tr><tr class="clSongs"><td></td><td colspan="5" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).sort((a,b)=>(!!a.edge-!!b.edge)||(a.title||title(a.id)).localeCompare(b.title||title(b.id),'ko')).map(x=>esc(x.title||title(x.id))+(x.edge?' <span class="warn">(경계)</span>':'')).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
+   <table class="small" id="clEdit">${d.clusters.map(c=>`<tr data-c="${esc(c.id)}"><td>${esc(c.id)}</td><td><input class="nm" value="${esc(c.name)}" style="width:150px"></td><td style="white-space:nowrap"><input class="co" type="color" value="${esc(c.color)}"> <input class="hx" value="${esc(c.color)}" maxlength="7" spellcheck="false" placeholder="#rrggbb" style="width:78px;font-family:ui-monospace,monospace"></td><td><input class="cn" value="${esc(c.color_note||'')}" placeholder="색 메모" style="width:120px"></td><td>${c.n}곡</td><td class="sug mut" style="max-width:260px"></td></tr><tr class="clSongs"><td></td><td colspan="5" class="mut" style="padding:0 0 10px;line-height:1.6">${d.songs.filter(x=>x.cluster===c.id).sort((a,b)=>(!!a.edge-!!b.edge)||(a.title||title(a.id)).localeCompare(b.title||title(b.id),'ko')).map(x=>esc(x.title||title(x.id))+(x.edge?' <span class="warn">(경계)</span>':'')).join(' · ')||'곡 없음'}</td></tr>`).join('')}</table>
    <div class="row" style="margin-top:8px"><button class="b" id="relabel">이름 · 색만 바꿔 새 버전 만들기</button></div>
    <h3>공개</h3>${id===S.liveId?'<p class="mut small">지금 공개 중인 버전입니다.</p>':
    `<input id="pubNote" placeholder="공개 메모 (선택)" style="width:100%;margin-bottom:6px"><button class="b d" id="pub">이 버전 공개</button>${S.me.via!=='session'?'<p class="small warn">공개는 브라우저에서 로그인한 경우에만 할 수 있습니다.</p>':''}`}
@@ -478,6 +478,11 @@ async function openSnap(id){
     try{await api('DELETE','/api/snapshots/'+id);snapSel=null;if(SUG&&SUG.snap===id){SUG=null;sugPill()}
       await loadSnaps();$('#snapDetail').innerHTML=`<div class="msg">버전 ${id}을 지웠습니다.</div>`}
     catch(e){$('#snapMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}};
+  $('#clEdit').addEventListener('input',e=>{const t=e.target.closest('tr[data-c]');if(!t)return;
+    const co=t.querySelector('.co'),hx=t.querySelector('.hx');
+    if(e.target===co)hx.value=co.value,hx.style.outline='';
+    else if(e.target===hx){let v=hx.value.trim();if(v&&v[0]!=='#')v='#'+v;
+      if(/^#[0-9a-fA-F]{6}$/.test(v)){co.value=v.toLowerCase();hx.style.outline=''}else hx.style.outline='2px solid #e3b4b0'}});
   setupSuggest(id);
   $('#relabel').onclick=async()=>{
     const cl=$$('#clEdit tr[data-c]').map(t=>({id:t.dataset.c,name:t.querySelector('.nm').value.trim(),color:t.querySelector('.co').value,color_note:t.querySelector('.cn').value.trim(),color_dark:(d.clusters.find(c=>c.id===t.dataset.c)||{}).color_dark||null}));
