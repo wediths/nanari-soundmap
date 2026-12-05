@@ -24,11 +24,12 @@ def detail(sid: int, a: Actor = Depends(need_actor)):
             raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
         have = {}
         for t, col in (("song_sound", "uploaded_at"), ("song_lyrics", "uploaded_at"), ("song_lyrics_v2", "uploaded_at"),
-                       ("song_tags", "uploaded_at"), ("highlights", "updated_at")):
+                       ("song_tags", "uploaded_at"), ("song_descs", "uploaded_at"), ("highlights", "updated_at")):
             r = c.execute(f"SELECT {col} AS at FROM sm.{t} WHERE song_id = %s", (sid,)).fetchone()
             have[t] = r["at"] if r else None
         hl = c.execute("SELECT type, source, video, start_s, end_s, updated_by, updated_at FROM sm.highlights WHERE song_id = %s", (sid,)).fetchone()
         tg = c.execute("SELECT tags_full, reason_full, tags_short, reason_short, model, uploaded_at FROM sm.song_tags WHERE song_id = %s", (sid,)).fetchone()
+        ds = c.execute("SELECT lyric_desc, model, uploaded_at FROM sm.song_descs WHERE song_id = %s", (sid,)).fetchone()
 
         # 공개 중인 판에서의 이 곡
         cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
@@ -41,10 +42,11 @@ def detail(sid: int, a: Actor = Depends(need_actor)):
                 hl_live = {"type": hl["type"], "video": hl["video"], "start": hl["start_s"], "end": hl["end_s"]} if hl else None
                 live = {"snapshot_id": cur["snapshot_id"], "label": d["version"].get("label"),
                         "cluster": s["cluster"], "mix": s.get("mix"), "edge": s.get("edge"), "energy": s.get("energy"), "size": s.get("size"),
-                        "near": s.get("near") or [], "tags": s.get("tags") or [], "highlight": s.get("highlight"),
+                        "near": s.get("near") or [], "tags": s.get("tags") or [], "lyric_desc": s.get("lyric_desc") or "", "highlight": s.get("highlight"),
                         "near_of": [x["id"] for x in d["songs"] if sid in (x.get("near") or [])],
                         "pending": {"highlight": hl_live is not None and s.get("highlight") != hl_live,
-                                    "tags": tg is not None and (s.get("tags") or []) != tg["tags_full"]},
+                                    "tags": tg is not None and (s.get("tags") or []) != tg["tags_full"],
+                                    "desc": ds is not None and s.get("lyric_desc") != ds["lyric_desc"]},
                         "clusters": cl}
             else:
                 live = {"snapshot_id": cur["snapshot_id"], "label": d["version"].get("label"), "missing": True}
@@ -61,6 +63,6 @@ def detail(sid: int, a: Actor = Depends(need_actor)):
                           FROM sm.events WHERE song_id = %s AND at > now() - interval '30 days'""", (sid,)).fetchone()
         rank = c.execute("""SELECT 1 + count(*) AS r FROM (SELECT song_id FROM sm.events WHERE kind = 'select' AND at > now() - interval '30 days'
                             GROUP BY song_id HAVING count(*) > %s) t""", (us["selects"],)).fetchone()["r"] if us["selects"] else None
-    return {"song": ms, "have": have, "highlight": hl, "tags": tg, "live": live,
+    return {"song": ms, "have": have, "highlight": hl, "tags": tg, "desc": ds, "live": live,
             "shows": {"n": n_shows, "size": size_level(n_shows), "source": src}, "fan_groups": fg,
             "usage": {**us, "rank": rank, "days": 30}}

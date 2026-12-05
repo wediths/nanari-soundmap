@@ -246,7 +246,7 @@ nav button{white-space:nowrap}
 </section>
 
 <section id="t-snaps" class="hidden">
- <div class="card"><h2>사이트 반영 대기 <span class="mut small" style="font-weight:400">하이라이트 · 태그</span></h2><div id="pendBox"></div></div>
+ <div class="card"><h2>사이트 반영 대기 <span class="mut small" style="font-weight:400">하이라이트 · 태그 · 가사 해설</span></h2><div id="pendBox"></div></div>
  <div class="two">
   <div class="card"><h2>버전 목록</h2><table id="snapTable" class="small"></table><div id="snapPager"></div></div>
   <div><div class="card" id="snapDetail"><p class="mut">왼쪽 목록에서 버전을 고릅니다.</p></div>
@@ -789,23 +789,24 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-open-tab]'
 
 /* ── 반영 대기 (2026-12-05): 저장했지만 사이트에 아직 안 나간 하이라이트 · 태그를 공개 탭에서 한 번에 ── */
 const hlTxt=h=>h?`${h.type==='mv'?'뮤직비디오':'음원'} ${h.start}~${h.end??h.start+30}초`:'(없음)';
-async function loadPendBadge(){try{const r=await api('GET','/api/admin/pending'),n=new Set([...r.highlights,...r.tags].map(x=>x.song_id)).size;
+async function loadPendBadge(){try{const r=await api('GET','/api/admin/pending'),n=new Set([...r.highlights,...r.tags,...(r.descs||[])].map(x=>x.song_id)).size;
   $('#pendN').textContent=n;$('#pendN').classList.toggle('hidden',!n);$('#pendN').setAttribute('aria-label',`반영 대기 ${n}곡`);return r}catch(e){return null}}
 async function loadPend(){const box=$('#pendBox');
   const r=await loadPendBadge();if(!r){box.innerHTML='<div class="msg err">반영 대기를 읽지 못했습니다.</div>';return}
-  const ids=[...new Set([...r.highlights,...r.tags].map(x=>x.song_id))];
-  if(!ids.length){box.innerHTML='<p class="mut small" style="margin:0">사이트에 보이는 하이라이트 · 태그와 저장한 값이 모두 같습니다.</p>';return}
-  const H=Object.fromEntries(r.highlights.map(x=>[x.song_id,x])),T=Object.fromEntries(r.tags.map(x=>[x.song_id,x]));
+  const ids=[...new Set([...r.highlights,...r.tags,...(r.descs||[])].map(x=>x.song_id))];
+  if(!ids.length){box.innerHTML='<p class="mut small" style="margin:0">사이트에 보이는 하이라이트 · 태그 · 가사 해설과 저장한 값이 모두 같습니다.</p>';return}
+  const H=Object.fromEntries(r.highlights.map(x=>[x.song_id,x])),T=Object.fromEntries(r.tags.map(x=>[x.song_id,x])),D=Object.fromEntries((r.descs||[]).map(x=>[x.song_id,x]));
   const rows=ids.map(id=>`<tr><td><span class="click" data-open-tab="${id}">${esc(title(id))}</span></td>
     <td>${H[id]?`<span class="mut">${hlTxt(H[id].before)}</span> → ${hlTxt(H[id].after)}`:''}</td>
-    <td>${T[id]?`<span class="mut">${tj(T[id].before)||'(없음)'}</span> → ${tj(T[id].after)}`:''}</td></tr>`);
+    <td>${T[id]?`<span class="mut">${tj(T[id].before)||'(없음)'}</span> → ${tj(T[id].after)}`:''}</td>
+    <td>${D[id]?`<span title="${esc(D[id].after)}">${D[id].before?'바뀜':'새로 생김'}</span>`:''}</td></tr>`);
   const more=rows.length>8;
-  box.innerHTML=`<p class="small" style="margin:0 0 6px">하이라이트 ${r.highlights.length}곡 · 태그 ${r.tags.length}곡이 저장됐지만 사이트에 아직 나가지 않았습니다. 곡 이름을 누르면 곡 상세로 갑니다.</p>
-   <table class="small"><tr><th>곡</th><th>하이라이트</th><th>태그</th></tr>${rows.slice(0,8).join('')}</table>
+  box.innerHTML=`<p class="small" style="margin:0 0 6px">하이라이트 ${r.highlights.length}곡 · 태그 ${r.tags.length}곡 · 가사 해설 ${(r.descs||[]).length}곡이 저장됐지만 사이트에 아직 나가지 않았습니다. 곡 이름을 누르면 곡 상세로 갑니다.</p>
+   <table class="small"><tr><th>곡</th><th>하이라이트</th><th>태그</th><th>가사 해설</th></tr>${rows.slice(0,8).join('')}</table>
    ${more?`<details class="tbl"><summary>나머지 ${rows.length-8}곡 보기</summary><table class="small">${rows.slice(8).join('')}</table></details>`:''}
-   <div class="row" style="margin-top:8px"><button class="b p" id="pendApply">사이트에 반영</button><span class="small mut">지도 · 무드 · 비슷한 곡은 그대로 두고, 공개 중인 버전 ${r.live_id}에 하이라이트 · 태그만 바꿔 새 버전으로 바로 공개합니다. 1분쯤 뒤 사이트에 보입니다.</span></div>
+   <div class="row" style="margin-top:8px"><button class="b p" id="pendApply">사이트에 반영</button><span class="small mut">지도 · 무드 · 비슷한 곡은 그대로 두고, 공개 중인 버전 ${r.live_id}에 하이라이트 · 태그 · 가사 해설만 바꿔 새 버전으로 바로 공개합니다. 1분쯤 뒤 사이트에 보입니다.</span></div>
    <div id="pendMsg" role="status"></div>`;
-  $('#pendApply').onclick=async()=>{if(!confirm(`하이라이트 ${r.highlights.length}곡 · 태그 ${r.tags.length}곡을 사이트에 반영합니다. 지도는 바뀌지 않습니다.`))return;
+  $('#pendApply').onclick=async()=>{if(!confirm(`하이라이트 ${r.highlights.length}곡 · 태그 ${r.tags.length}곡 · 가사 해설 ${(r.descs||[]).length}곡을 사이트에 반영합니다. 지도는 바뀌지 않습니다.`))return;
     try{const x=await api('POST','/api/admin/publish-pending');await loadCommon();await loadSnaps();await loadPend();
       $('#pendBox').insertAdjacentHTML('afterbegin',x.unchanged?'<div class="msg">바뀐 내용이 없습니다.</div>':`<div class="msg">반영했습니다(버전 ${x.from} → ${x.live_id}). 1분쯤 뒤 사이트에 보입니다. 되돌리려면 아래 버전 목록에서 버전 ${x.from}을 다시 공개합니다.</div>`)}
     catch(e){$('#pendMsg').innerHTML=`<div class="msg err">${esc(e.message)}</div>`}}}
@@ -962,7 +963,7 @@ async function openSong(id,keep){
   if(SG.sel!==id)return;
   const s=S.songById[id]||{},L=d.live&&!d.live.missing?d.live:null,cl=k=>L&&L.clusters[k],h=d.highlight,t=d.tags,u=d.usage;
   const chip=(ok,txt,when)=>`<span class="chip ${ok?'ok':'no'}" title="${ok&&when?esc('올린 때 '+ago(when)):''}">${txt} ${ok?'있음':'없음'}</span>`;
-  const pend=L?[L.pending.highlight&&'하이라이트',L.pending.tags&&'태그'].filter(Boolean):[];
+  const pend=L?[L.pending.highlight&&'하이라이트',L.pending.tags&&'태그',L.pending.desc&&'해설'].filter(Boolean):[];
   const P=S.prev&&S.prev.songs.find(x=>x.id===id);   // 지도 탭 작업판에서 바꾼 설정의 미리보기(있으면)
   const near=(ids,mark)=>`<div class="sd-near">${ids.map(n=>`<div class="click${mark&&!mark.has(n)?' warn':''}" data-open="${n}" title="${esc(title(n))}">${esc(title(n))}</div>`).join('')||'<span class="mut">없음</span>'}</div>`;
   const pinsOf=k=>S.cur?(S.cur[k]||[]).filter(p=>p.includes(id)).map(p=>p[0]===id?p[1]:p[0]):[];
@@ -971,7 +972,7 @@ async function openSong(id,keep){
    <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><h2>${esc(title(id))}</h2>
     <div class="mut small">${esc(s.album||'')}${s.year?' · '+s.year:''} · ${s.kind==='solo'?'솔로':'그룹'} · 지도 순서 ${d.song.seq}${d.song.included?'':' · <span class="warn">지도에서 뺀 곡 ('+esc(d.song.note)+')</span>'}</div></div>
     <button class="b" data-tomap="${id}">지도에서 보기</button></div>
-   <div class="sd-chips">${chip(d.have.song_sound,'소리',d.have.song_sound)}${chip(d.have.song_lyrics,'가사 (옛 방식)',d.have.song_lyrics)}${chip(d.have.song_lyrics_v2,'가사 (새 방식)',d.have.song_lyrics_v2)}${chip(d.have.song_tags,'태그',d.have.song_tags)}${chip(d.have.highlights,'하이라이트',d.have.highlights)}
+   <div class="sd-chips">${chip(d.have.song_sound,'소리',d.have.song_sound)}${chip(d.have.song_lyrics,'가사 (옛 방식)',d.have.song_lyrics)}${chip(d.have.song_lyrics_v2,'가사 (새 방식)',d.have.song_lyrics_v2)}${chip(d.have.song_tags,'태그',d.have.song_tags)}${chip(d.have.song_descs,'가사 해설',d.have.song_descs)}${chip(d.have.highlights,'하이라이트',d.have.highlights)}
     ${pend.length?`<span class="chip pend">사이트 반영 대기: ${pend.join(', ')}</span> <button class="x" data-go="snaps" style="font-size:12px">공개 탭에서 반영</button>`:''}</div>
   </div>
   <div class="sd-grid">
@@ -994,12 +995,15 @@ async function openSong(id,keep){
     <div id="sdYt"></div>
     ${h?`<p class="hint" style="margin:6px 0 0">${esc(h.updated_by)} · ${ago(h.updated_at)}</p>`:''}
    </div>
-   <div class="card"><h2>태그 ${L&&L.pending.tags?'<span class="chip pend">사이트 반영 대기</span>':''}</h2>
+   <div class="card"><h2>태그 · 가사 해설 ${L&&(L.pending.tags||L.pending.desc)?'<span class="chip pend">사이트 반영 대기</span>':''}</h2>
     ${t?`<div class="mut small">긴 버전 (곡 정보 화면)</div><div class="sd-tags">${tj(t.tags_full)}</div><p class="small" style="margin:0 0 10px">${esc(t.reason_full)}</p>
      <div class="mut small">짧은 버전 (저장만)</div><div>${tj(t.tags_short)}</div><p class="small mut" style="margin:2px 0 0">${esc(t.reason_short)}</p>
      ${L&&L.pending.tags?`<p class="small" style="margin:8px 0 0">사이트에는 지금 <b>${tj(L.tags)||'(없음)'}</b> 로 보입니다.</p>`:''}
      <p class="hint" style="margin:8px 0 0">${esc(t.model)} · ${ago(t.uploaded_at)}. 고치려면 맥에서 다시 만들어 <code>upload_tags.py --only ${id}</code>로 올립니다.</p>`
      :`<p class="mut">새 태그가 없습니다. 다음 지도 계산 때 이 곡의 태그는 비어 나갑니다.</p>${L&&L.tags.length?`<p class="small">사이트에는 지금 <b>${tj(L.tags)}</b> 로 보입니다.</p>`:''}`}
+    <h3>가사 해설 <span style="font-weight:400">(곡 정보 화면에서 태그를 누르면 보임)</span></h3>
+    ${d.desc?`<p style="margin:0">${esc(d.desc.lyric_desc)}</p><p class="hint" style="margin:4px 0 0">${d.desc.lyric_desc.length}자 · ${esc(d.desc.model)} · ${ago(d.desc.uploaded_at)}${L&&L.pending.desc?' · 사이트에는 아직 '+(L.lyric_desc?'이전 해설':'해설 없음'):''}</p>`
+     :'<p class="mut" style="margin:0">해설이 없습니다. 곡 정보 화면에서 이 곡의 태그는 누를 수 없습니다.</p>'}
    </div>
    <div class="card"><h2>계산 재료</h2>
     <div class="kv"><span class="mut">반영 공연</span><span>${d.shows.n}회 <span class="mut small">(${esc(d.shows.source||'세트리스트 없음')})</span></span>

@@ -118,6 +118,16 @@ CREATE TABLE IF NOT EXISTS sm.song_lyrics_v2 (
 -- 곡 패널 태그(2026-12-05, 분석가 PoC poc_keyword/tags.py): 곡마다 LLM이 만든 짧은 말 2~3개.
 -- 화면(공개 판 songs[].tags)에는 긴 버전을 순서 그대로 쓴다. 짧은 버전은 저장만. 지도 계산에는 쓰지 않는다.
 -- 새 태그가 없는 곡은 공개 판에서 태그를 비운다(옛 분류표 태그 engine.lyric_tags 는 쓰지 않음).
+-- 가사 해설(2026-12-05, 분석가 PoC out_comment_final): 곡마다 한 문단(100자 안팎). 공개 판 songs[].lyric_desc.
+-- 태그와 따로 다시 올릴 수 있게 표를 나눔. 없는 곡은 공개 판에서 뺀다(곡 패널은 태그를 누를 수 없게 됨).
+CREATE TABLE IF NOT EXISTS sm.song_descs (
+  song_id       integer PRIMARY KEY,
+  lyric_desc    text NOT NULL CHECK (length(lyric_desc) BETWEEN 1 AND 300),
+  model         text NOT NULL,
+  uploaded_by   text NOT NULL,
+  uploaded_at   timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS sm.song_tags (
   song_id       integer PRIMARY KEY,
   tags_full     jsonb NOT NULL,                  -- ["감정", "상황 · 주제", "소재 · 장면"] 화면용

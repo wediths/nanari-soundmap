@@ -58,6 +58,9 @@ def check(d: dict) -> list[str]:
         h = s.get("highlight")
         if h is not None and (h.get("type") not in ("mv", "audio") or not h.get("video") or not isinstance(h.get("start"), int)):
             e.append(f"{k}: highlight 가 이상합니다.")
+        ld = s.get("lyric_desc")
+        if ld is not None and not (isinstance(ld, str) and 0 < len(ld.strip()) <= 300):
+            e.append(f"{k}: lyric_desc 는 1~300자 글")
         if set((s.get("links") or {})) - SITES:
             e.append(f"{k}: 모르는 링크 이름 {sorted(set(s['links']) - SITES)}")
         if len(e) > 50:
@@ -71,6 +74,7 @@ def check(d: dict) -> list[str]:
 PUBLIC_SCHEMA = "soundmap.map/1"
 PUBLIC_CLUSTER = ("id", "name", "color", "color_dark", "n")
 PUBLIC_SONG = ("id", "title", "album", "year", "kind", "cluster", "mix", "size", "p2", "near", "tags", "highlight", "links")
+PUBLIC_SONG_OPT = ("lyric_desc",)   # 있는 곡만 내보냄(가사 해설, 2026-12-05)
 
 
 def public_view(d: dict) -> dict:
@@ -78,4 +82,4 @@ def public_view(d: dict) -> dict:
     return {"schema": PUBLIC_SCHEMA,
             "version": {"label": v.get("label"), "created_at": v.get("created_at")},
             "clusters": [{k: c.get(k) for k in PUBLIC_CLUSTER} for c in d["clusters"]],
-            "songs": [{k: s.get(k) for k in PUBLIC_SONG} for s in d["songs"]]}
+            "songs": [{**{k: s.get(k) for k in PUBLIC_SONG}, **{k: s[k] for k in PUBLIC_SONG_OPT if s.get(k)}} for s in d["songs"]]}

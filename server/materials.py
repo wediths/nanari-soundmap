@@ -93,3 +93,9 @@ def song_tags(c) -> dict[int, list[str]]:
     """곡 id → 곡 패널 태그(sm.song_tags 긴 버전). 지도 계산(compute.build)과 태그만 반영(song_tags.py)에서 같이 쓴다."""
     from psycopg.rows import tuple_row
     return dict(c.cursor(row_factory=tuple_row).execute("SELECT song_id, tags_full FROM sm.song_tags").fetchall())
+
+
+def song_descs(c) -> dict[int, str]:
+    """곡 id → 가사 해설(sm.song_descs). 지도 계산과 태그 · 해설만 반영에서 같이 쓴다."""
+    from psycopg.rows import tuple_row
+    return dict(c.cursor(row_factory=tuple_row).execute("SELECT song_id, lyric_desc FROM sm.song_descs").fetchall())
