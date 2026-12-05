@@ -267,6 +267,19 @@ const dv=(o,k)=>o&&o[k]!=null?o[k]:DEF[k];
 const EX=[['setw','함께 부른 공연 반영 세기',0,3,0.1],['setT','공연 반영 기준 (공연 수)',1,20,1],['fgw','팬 시리즈 반영 세기',0,3,0.1],['pinw','가깝게 묶기 세기',0,3,0.1],['apw','멀리 떼기 세기',0,3,0.1]];
 const BLOCKS=['소리 · clap','소리 · librosa','소리 · mood','소리 · instrument','소리 · essentia','소리 · effnet','가사 · 감정','가사 · 가치관','가사 · 소재','가사 · 표현','가사 · 화자','가사 · 새 감정','가사 · 새 가치관','가사 · 새 표현','가사 · 상황 흐름','가사 · 밝기'];
 const BLK_KO={'소리 · clap':'소리 · 전체 느낌 (CLAP)','소리 · librosa':'소리 · 음색 · 빠르기 (librosa)','소리 · mood':'소리 · 분위기','소리 · instrument':'소리 · 악기','소리 · essentia':'소리 · 리듬 · 조성 (essentia)','소리 · effnet':'소리 · 장르 결 (EffNet)','가사 · 새 감정':'가사 · 새 감정 (키워드)','가사 · 새 가치관':'가사 · 새 가치관 (키워드)','가사 · 새 표현':'가사 · 새 표현 (키워드)','가사 · 상황 흐름':'가사 · 상황 · 흐름 (새)','가사 · 밝기':'가사 · 밝기 (새)'};
+// 가사 계산 방식 (2026-12-05): 기존(v1)과 새 방식(v2)은 섞지 않고 하나만 고른다. 고른 방식의 막대만 보인다.
+const LYR={v1:['가사 · 감정','가사 · 가치관','가사 · 소재','가사 · 표현','가사 · 화자'],v2:['가사 · 새 감정','가사 · 새 가치관','가사 · 새 표현','가사 · 상황 흐름','가사 · 밝기']};
+const V2DEF={'가사 · 새 감정':1.5,'가사 · 새 가치관':1.5,'가사 · 새 표현':0.6,'가사 · 상황 흐름':3.6,'가사 · 밝기':0};
+const lmOf=o=>(o&&o.lyric_method)||'v1';
+const wMax=b=>LYR.v2.includes(b)?5:3;
+// 저장할 값 비교용: 비중 0 블록 · 가사 방식 v1 은 없는 것과 같다(서버 compute.canon 과 같은 규칙)
+function normSet(d){d=sortKeys(d);if(d.lyric_method==='v1')delete d.lyric_method;if(d.w)d.w=Object.fromEntries(Object.entries(d.w).filter(([,v])=>v));return JSON.stringify(d)}
+function setLyricMethod(m){
+  const c=S.cur,L=S.loaded||{},lw=L.w||{};
+  if(m==='v2'){LYR.v1.forEach(b=>c.w[b]=0);const own=lmOf(L)==='v2';LYR.v2.forEach(b=>c.w[b]=own?(lw[b]||0):V2DEF[b]);c.lyric_method='v2'}
+  else{const src=lmOf(L)==='v1'?lw:((S.live&&S.live.version.setting&&S.live.version.setting.w)||{});LYR.v1.forEach(b=>c.w[b]=src[b]||0);LYR.v2.forEach(b=>c.w[b]=0);delete c.lyric_method}
+  renderControls();clearTimeout(pvTimer);preview();
+}
 let tuneReady=false,pvTimer=null,pvSeq=0;
 async function initTune(){
   const r=await api('GET','/api/admin/settings');S.settings=r.settings;
@@ -298,12 +311,18 @@ function renderControls(){
   const c=S.cur;
   $('#ctlMain').innerHTML=MAIN.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>dv(c,k))).join('');
   $('#ctlEx').innerHTML=EX.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>c[k])).join('');
-  $('#ctlW').innerHTML=BLOCKS.map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.05,()=>c.w[b])).join('');
+  const lm=lmOf(c),shown=BLOCKS.filter(b=>!b.startsWith('가사')||LYR[lm].includes(b));
+  $('#ctlW').innerHTML=shown.filter(b=>b.startsWith('소리')).map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.05,()=>c.w[b])).join('')
+   +`<div class="ctl lmc${lm!==lmOf(S.loaded)?' chg':''}" style="margin-top:10px"><label>가사 계산 방식</label><span></span>
+     <select id="lyrM" style="grid-column:1/3"><option value="v1"${lm==='v1'?' selected':''}>기존 (분류표 채점)</option><option value="v2"${lm==='v2'?' selected':''}>새 방식 (키워드 · 상황 흐름 · 밝기)</option></select></div>
+     <p class="small mut" style="margin:2px 0 6px">두 방식은 섞지 않습니다. 고른 방식의 가사 막대만 계산에 씁니다.</p>`
+   +shown.filter(b=>b.startsWith('가사')).map(b=>ctl('w:'+b,BLK_KO[b]||b,0,wMax(b),0.05,()=>c.w[b])).join('');
+  $('#lyrM').onchange=e=>setLyricMethod(e.target.value);
   const pr=(arr,key)=>arr.length?arr.map((p,i)=>`<div><span>${esc(title(p[0]))} · ${esc(title(p[1]))}</span><button class="x" data-del="${key}:${i}">빼기</button></div>`).join(''):'<div class="mut">없음</div>';
   $('#pins').innerHTML=pr(c.pins,'pins');$('#apart').innerHTML=pr(c.apart,'apart');
 }
 document.addEventListener('input',e=>{
-  const box=e.target.closest('.ctl');if(!box||!box.closest('#t-tune'))return;
+  const box=e.target.closest('.ctl');if(!box||!box.closest('#t-tune')||!box.dataset.k)return;
   const k=box.dataset.k,v=+e.target.value;
   if(k.startsWith('w:'))S.cur.w[k.slice(2)]=v;else S.cur[k]=v;
   box.querySelector('.v').textContent=v;
@@ -447,7 +466,7 @@ $('#saveSet').onclick=async()=>{try{await saveSetting()}catch(e){$('#runMsg').in
 $('#mkDraft').onclick=async()=>{
   const btn=$('#mkDraft'),out=$('#runMsg');btn.disabled=true;
   try{
-    const changed=JSON.stringify(sortKeys(curData()))!==JSON.stringify(sortKeys(S.loaded));
+    const changed=normSet(curData())!==normSet(S.loaded);
     const sid=changed?await saveSetting():+$('#setSel').value;if(!sid)return;
     const r=await api('POST','/api/admin/compute',{setting_id:sid,note:$('#setNote').value.trim()});
     out.innerHTML=`<div class="msg">계산하는 중입니다 (설정 ${sid})</div>`;

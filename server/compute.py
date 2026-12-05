@@ -26,7 +26,11 @@ LETTERS = "ABCDEFGHIJKL"
 PALETTE = dict(zip("ABCDEFGHIJKLMNOP", ["#6541f2", "#ff4242", "#ff9200", "#008dcf", "#00bf40", "#e846cd", "#9c5800", "#ff9b61",
                                         "#48ad00", "#878a93", "#6c3a7e", "#04707c", "#827f00", "#e26b1b", "#786107", "#7885f8"]))
 N_NEAR = 10
-BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS), *E.V2_BLOCKS]
+LYRIC_V1 = ["가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS]
+# 가사 계산 방식 (2026-12-05): 기존(v1, 분류표 채점)과 새 방식(v2, 키워드 · 상황 흐름 · 밝기)은 섞지 않고 하나만 고른다.
+# 설정에 lyric_method 가 없으면 v1(기존 설정 · 공개 판 그대로).
+LYRIC_METHODS = {"v1": LYRIC_V1, "v2": list(E.V2_BLOCKS)}
+BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *LYRIC_V1, *E.V2_BLOCKS]
 NUM_KEYS = {"mix": (0, 100), "k": (2, 12), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
             "pinw": (0, 10), "apw": (0, 10)}
 # 없어도 되는 값(빠지면 기본값). 비슷한 곡 거리 기준 · 경계 곡 기준 (2026-12-04)
@@ -67,10 +71,18 @@ def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
     if isinstance(d.get("k"), float) and not float(d["k"]).is_integer():
         e.append("무드 개수(k)는 정수로 넣습니다.")
     w = d.get("w")
+    lm = d.get("lyric_method", "v1")
+    if lm not in LYRIC_METHODS:
+        e.append("가사 계산 방식(lyric_method)은 v1(기존) 또는 v2(새 방식)입니다.")
     if not isinstance(w, dict) or set(w) - set(BLOCKS):
         e.append(f"w 는 블록 이름 → 비중. 블록: {', '.join(BLOCKS)}")
     elif any(not isinstance(v, (int, float)) or v < 0 for v in w.values()):
         e.append("w 비중은 0 이상 숫자")
+    elif lm in LYRIC_METHODS:
+        other = [b for m_, bs in LYRIC_METHODS.items() if m_ != lm for b in bs if w.get(b)]
+        if other:
+            e.append(f"가사 계산 방식이 {'기존' if lm == 'v1' else '새 방식'}인데 다른 방식 블록에 비중이 있습니다: "
+                     f"{', '.join(other)}. 두 방식은 섞지 않으므로 0으로 둡니다.")
     for key in ("pins", "apart"):
         for p in d.get(key, []):
             if not (isinstance(p, list) and len(p) == 2 and all(isinstance(x, int) for x in p) and p[0] != p[1]):
@@ -81,8 +93,8 @@ def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
 
 
 def canon(d: dict) -> str:
-    """설정 비교용. 비중 0인 블록은 없는 것과 같다(새 블록이 생겨 0으로 채워져도 같은 설정)."""
-    d = {k: v for k, v in d.items() if k != "view"}
+    """설정 비교용. 비중 0인 블록은 없는 것과 같다(새 블록이 생겨 0으로 채워져도 같은 설정). 가사 방식 v1 은 값이 없는 것과 같다."""
+    d = {k: v for k, v in d.items() if k != "view" and not (k == "lyric_method" and v == "v1")}
     if isinstance(d.get("w"), dict):
         d["w"] = {b: v for b, v in d["w"].items() if v}
     return json.dumps(d, sort_keys=True, ensure_ascii=False)
