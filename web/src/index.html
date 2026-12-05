@@ -563,6 +563,10 @@ body.playing header .cap{display:none}
   :root[data-theme] .p-acts{bottom:12px}
   :root[data-theme="light"] .p-acts{bottom:16px}
 }
+/* 곡 태그 (2026-12-05): 칩 대신 한 줄에 하나씩, 앞에 분위기 색 점. 세 줄 높이로 고정해 태그 길이·개수가 달라도 패널이 흔들리지 않게 함 */
+:root[data-theme] #panel .p-tags{flex-direction:column;flex-wrap:nowrap;overflow:visible;gap:2px;min-height:61px;align-items:flex-start;align-content:flex-start;justify-content:center}
+:root[data-theme] #panel .p-tags span{display:block;position:relative;box-sizing:border-box;max-width:100%;padding:0 0 0 12px;border-radius:0;background:none;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-theme] #panel .p-tags span::before{content:"";position:absolute;left:0;top:50%;margin-top:-2px;width:4px;height:4px;border-radius:50%;background:var(--tg,currentColor)}
 /* 검색 중에는 검색창 · 결과 목록을 곡 패널 · 떠 있는 영상보다 위로 (2026-12-04, 곡 패널이 결과 목록을 가리던 문제) */
 :root[data-theme] .find:focus-within,:root[data-theme] .find:has(#res:not([hidden])){z-index:9}
 </style>

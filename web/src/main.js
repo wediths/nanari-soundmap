@@ -511,6 +511,7 @@ function renderPanel(focus) {
   panel.hidden = false
   document.body.classList.add('has-sel')
   panel.querySelector('.p-dot').style.background = moodColor(s.cl)
+  panel.querySelector('.p-tags').style.setProperty('--tg', moodColor(s.cl))
   panel.querySelector('.p-mood-t').textContent = MOOD[s.cl][0]
   panel.querySelector('.p-title').textContent = s.t
   panel.querySelector('.p-meta').textContent = s.al + ' · ' + s.yr
