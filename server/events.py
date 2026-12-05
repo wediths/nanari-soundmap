@@ -102,15 +102,22 @@ def stats(days: int = 7, a: Actor = Depends(need_actor)):
     if days not in (1, 7, 30, 90):
         raise HTTPException(422, "기간은 1 · 7 · 30 · 90일 중에서 고릅니다.")
     since = f"now() - interval '{days} days'"
+    # 합계 식: 이번 기간과 바로 앞 같은 길이 기간(비교용)에 같이 씀. visits_* 는 그 동작을 한 번이라도 한 방문 수(깔때기)
+    TOT = """count(DISTINCT sid) FILTER (WHERE kind = 'visit') AS visits,
+             count(*) FILTER (WHERE kind = 'select') AS selects,
+             count(*) FILTER (WHERE kind = 'play') AS plays,
+             count(*) FILTER (WHERE kind = 'listen_open') AS listen_opens,
+             count(*) FILTER (WHERE kind = 'listen') AS listens,
+             count(DISTINCT sid) FILTER (WHERE kind = 'select') AS visits_selecting,
+             count(DISTINCT sid) FILTER (WHERE kind = 'play') AS visits_playing,
+             count(DISTINCT sid) FILTER (WHERE kind = 'listen') AS visits_listening"""
     with tx() as c:
-        total = c.execute(f"""SELECT count(DISTINCT sid) FILTER (WHERE kind = 'visit') AS visits,
-                                     count(*) FILTER (WHERE kind = 'select') AS selects,
-                                     count(*) FILTER (WHERE kind = 'play') AS plays,
-                                     count(*) FILTER (WHERE kind = 'listen_open') AS listen_opens,
-                                     count(*) FILTER (WHERE kind = 'listen') AS listens,
-                                     count(DISTINCT sid) FILTER (WHERE kind = 'select') AS visits_selecting
-                              FROM sm.events WHERE at >= {since}""").fetchone()
-        daily = c.execute(f"""SELECT to_char(date_trunc('day', at AT TIME ZONE 'Asia/Seoul'), 'MM-DD') AS day,
+        total = c.execute(f"SELECT {TOT} FROM sm.events WHERE at >= {since}").fetchone()
+        prev = c.execute(f"""SELECT {TOT} FROM sm.events
+                             WHERE at >= now() - interval '{2 * days} days' AND at < {since}""").fetchone()
+        hourly = c.execute(f"""SELECT extract(hour FROM at AT TIME ZONE 'Asia/Seoul')::int AS h, count(DISTINCT sid) AS n
+                               FROM sm.events WHERE at >= {since} AND kind = 'visit' GROUP BY 1 ORDER BY 1""").fetchall()
+        daily = c.execute(f"""SELECT to_char(date_trunc('day', at AT TIME ZONE 'Asia/Seoul'), 'YYYY-MM-DD') AS day,
                                      count(DISTINCT sid) FILTER (WHERE kind = 'visit') AS visits,
                                      count(*) FILTER (WHERE kind = 'select') AS selects,
                                      count(*) FILTER (WHERE kind = 'play') AS plays,
@@ -127,4 +134,4 @@ def stats(days: int = 7, a: Actor = Depends(need_actor)):
                                    count(*) FILTER (WHERE kind = 'listen') AS listens
                             FROM sm.events WHERE at >= {since} AND song_id IS NOT NULL
                             GROUP BY 1 ORDER BY 2 DESC, 3 DESC LIMIT 30""").fetchall()
-    return {"days": days, "total": total, "daily": daily, "dev": dev, "via": via, "svc": svc, "top": top}
+    return {"days": days, "total": total, "prev": prev, "hourly": hourly, "daily": daily, "dev": dev, "via": via, "svc": svc, "top": top}
