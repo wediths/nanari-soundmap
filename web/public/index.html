@@ -513,6 +513,29 @@ body.playing header .cap{display:none}
 :root[data-theme] #panel .p-tags{flex-direction:column;flex-wrap:nowrap;overflow:visible;gap:2px;min-height:61px;align-items:flex-start;align-content:flex-start;justify-content:center}
 :root[data-theme] #panel .p-tags span{display:block;position:relative;box-sizing:border-box;max-width:100%;padding:0 0 0 12px;border-radius:0;background:none;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :root[data-theme] #panel .p-tags span::before{content:"";position:absolute;left:0;top:50%;margin-top:-2px;width:4px;height:4px;border-radius:50%;background:var(--tg,currentColor)}
+:root[data-theme] #panel .p-tags span[role]{cursor:pointer;transition:color .15s,opacity .15s}
+:root[data-theme] #panel .p-tags span[role]:hover{color:rgb(var(--fg))}
+:root[data-theme="light"] #panel .p-tags span[role]:hover{color:var(--strong)}
+:root[data-theme] #panel .p-tags span[role]:focus-visible{outline:2px solid var(--tg,currentColor);outline-offset:2px;border-radius:4px}
+:root[data-theme] #panel .p-tags.pick span{opacity:.45}
+:root[data-theme] #panel .p-tags.pick span.on{opacity:1;color:rgb(var(--fg))}
+:root[data-theme="light"] #panel .p-tags.pick span.on{color:var(--strong)}
+:root[data-theme] #panel.lyr .p-sub,:root[data-theme] #panel.lyr .p-list{display:none!important}
+.p-lyr{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 20px 18px}
+.p-lyr[hidden]{display:none}
+.p-lyr-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}
+.p-lyr-k{margin:0;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--sub)}
+.p-lyr-x{display:flex;align-items:center;gap:4px;margin:-4px -6px;padding:4px 6px;border:0;border-radius:8px;background:none;font:inherit;font-size:12px;color:var(--sub2);cursor:pointer}
+.p-lyr-x:hover{color:rgb(var(--fg))}
+.p-lyr-t{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:15px;line-height:22px;font-weight:700;color:rgb(var(--fg));word-break:keep-all}
+.p-lyr-t::before{content:"";flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;background:var(--tg,currentColor)}
+.p-lyr-b{margin:0;font-size:13.5px;line-height:21px;color:var(--sub2);word-break:keep-all}
+:root[data-theme="light"] .p-lyr-k{font-size:14px;line-height:20px;font-weight:600;letter-spacing:0;color:var(--strong)}
+:root[data-theme="light"] .p-lyr-x{color:var(--alt)}
+:root[data-theme="light"] .p-lyr-x:hover{color:var(--strong)}
+:root[data-theme="light"] .p-lyr-t{color:var(--strong)}
+:root[data-theme="light"] .p-lyr-b{font-size:14px;line-height:22px;color:var(--neutral)}
+@media (max-width:899px),(min-width:640px) and (max-height:519px){.p-lyr{padding:12px 16px 14px}}
 :root[data-theme] .find:focus-within,:root[data-theme] .find:has(#res:not([hidden])){z-index:9}
 </style>
 <style>
@@ -723,6 +746,7 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
   </div>
   <h3 class="p-sub"><span class="p-sub-t">비슷한 곡</span><button type="button" class="p-loop" id="p-loop" aria-pressed="false" aria-label="계속 재생" title="계속 재생" hidden><svg class="lp-i" width="22" height="11" viewBox="0 0 24 12" fill="none" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="lp-b" d="M6 2.5a3.5 3.5 0 1 0 0 7c4.2 0 7.8-7 12-7a3.5 3.5 0 1 1 0 7c-4.2 0-7.8-7-12-7z"/><path class="lp-f" d="M6 2.5a3.5 3.5 0 1 0 0 7c4.2 0 7.8-7 12-7a3.5 3.5 0 1 1 0 7c-4.2 0-7.8-7-12-7z" pathLength="100"/></svg><span class="lp-t">계속 재생</span></button></h3>
   <ol class="p-list"></ol>
+  <div class="p-lyr" id="p-lyr" hidden><div class="p-lyr-h"><h3 class="p-lyr-k">가사 해설</h3><button type="button" class="p-lyr-x" id="p-lyr-x"><svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg>비슷한 곡</button></div><p class="p-lyr-t"></p><p class="p-lyr-b"></p></div>
   <p class="p-note">비슷한 곡과 지도 모양은 업데이트에 따라 달라질 수 있습니다.</p>
 </section>
 

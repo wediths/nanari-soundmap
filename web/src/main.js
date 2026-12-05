@@ -505,6 +505,34 @@ function goHome() {
 
 /* ── 패널 ── */
 const panel = $('#panel')
+/* 가사 해설 (2026-12-05): 해설이 있는 곡은 태그를 누르면 비슷한 곡 자리에 해설을 보여 줌. 곡마다 해설 하나, 누른 태그는 제목으로 */
+const lyrBox = $('#p-lyr'), tagsBox = panel.querySelector('.p-tags')
+let lyrPick = -1, lyrSong = -1
+function setLyr(k) {
+  const s = sel >= 0 ? SONGS[sel] : null
+  if (!s || !s.desc || !(k >= 0 && k < s.tags.length)) k = -1
+  const on = k >= 0
+  /* PC에서는 패널 높이를 그대로 두어 목록과 해설을 오가도 판이 줄었다 늘었다 하지 않게 함 */
+  if (on && !panel.classList.contains('lyr') && isWide()) panel.style.minHeight = panel.getBoundingClientRect().height + 'px'
+  if (!on) panel.style.minHeight = ''
+  lyrPick = k; lyrSong = on ? sel : -1
+  panel.classList.toggle('lyr', on); lyrBox.hidden = !on
+  tagsBox.classList.toggle('pick', on)
+  tagsBox.querySelectorAll('span').forEach((e, i) => { e.classList.toggle('on', i === k); if (e.hasAttribute('role')) e.setAttribute('aria-expanded', String(i === k)) })
+  if (on) {
+    lyrBox.style.setProperty('--tg', moodColor(s.cl))
+    lyrBox.querySelector('.p-lyr-t').textContent = s.tags[k]
+    lyrBox.querySelector('.p-lyr-b').textContent = s.desc
+  }
+}
+function pickTag(e) {
+  const sp = e.target.closest('.p-tags span[role]'); if (!sp) return
+  const k = [...tagsBox.children].indexOf(sp)
+  setLyr(k === lyrPick ? -1 : k)
+}
+tagsBox.addEventListener('click', pickTag)
+tagsBox.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickTag(e) } })
+$('#p-lyr-x').addEventListener('click', () => { const k = lyrPick; setLyr(-1); const t = tagsBox.children[k]; if (t) t.focus() })
 /* 잘린 태그(…)는 마우스를 올리면 전체 문장을 보여 줌. 잘렸을 때만 title을 붙임 */
 panel.querySelector('.p-tags').addEventListener('mouseover', (e) => {
   const sp = e.target.closest('.p-tags span'); if (!sp) return
@@ -523,7 +551,13 @@ function renderPanel(focus) {
   listenBtn.hidden = !listenLinks(sel).length
   const tags = panel.querySelector('.p-tags')
   tags.innerHTML = ''
-  s.tags.forEach((t) => { const e = document.createElement('span'); e.textContent = t; tags.appendChild(e) })
+  s.tags.forEach((t) => {
+    const e = document.createElement('span'); e.textContent = t
+    if (s.desc) { e.setAttribute('role', 'button'); e.tabIndex = 0; e.setAttribute('aria-controls', 'p-lyr'); e.setAttribute('aria-expanded', 'false') }
+    tags.appendChild(e)
+  })
+  /* 같은 곡을 다시 그릴 때(이어 재생 표시 등)는 열어 둔 가사 해설 유지, 곡이 바뀌거나 재생이 시작되면 닫음 */
+  setLyr(lyrSong === sel && !playing ? lyrPick : -1)
   const ol = panel.querySelector('.p-list')
   ol.innerHTML = ''
   /* 재생 중에는 목록이 곧 이어 재생 순서: 기준 곡 + 기준 곡의 비슷한 곡. 지금 곡 표시, 들은 곡은 흐리게 */

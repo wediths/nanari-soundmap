@@ -52,6 +52,7 @@ function fill(d) {
     SONGS.push({
       t: s.title, al: s.album, yr: s.year, x: s.p2[0], y: s.p2[1], s: s.size, cl: s.cluster,
       L, D, solo: s.kind === 'solo' ? 1 : 0, tags: s.tags || [],
+      desc: typeof s.lyric_desc === 'string' ? s.lyric_desc.trim() : '',  // 가사 해설(곡마다 하나, 2026-12-05). 없으면 태그를 누를 수 없음
       nb: (s.near || []).map((id) => idx.get(id)).filter((j) => j !== undefined),
       links: s.links || {},
     })
