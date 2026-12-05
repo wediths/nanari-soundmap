@@ -265,8 +265,8 @@ const MAIN=[['mix','소리 반영 비율 (%) · 나머지는 가사',0,100,1],['
 const DEF={near_pct:5,near_min:3,edge_pct:25};
 const dv=(o,k)=>o&&o[k]!=null?o[k]:DEF[k];
 const EX=[['setw','함께 부른 공연 반영 세기',0,3,0.1],['setT','공연 반영 기준 (공연 수)',1,20,1],['fgw','팬 시리즈 반영 세기',0,3,0.1],['pinw','가깝게 묶기 세기',0,3,0.1],['apw','멀리 떼기 세기',0,3,0.1]];
-const BLOCKS=['소리 · clap','소리 · librosa','소리 · mood','소리 · instrument','소리 · essentia','소리 · effnet','가사 · 감정','가사 · 가치관','가사 · 소재','가사 · 표현','가사 · 화자'];
-const BLK_KO={'소리 · clap':'소리 · 전체 느낌 (CLAP)','소리 · librosa':'소리 · 음색 · 빠르기 (librosa)','소리 · mood':'소리 · 분위기','소리 · instrument':'소리 · 악기','소리 · essentia':'소리 · 리듬 · 조성 (essentia)','소리 · effnet':'소리 · 장르 결 (EffNet)'};
+const BLOCKS=['소리 · clap','소리 · librosa','소리 · mood','소리 · instrument','소리 · essentia','소리 · effnet','가사 · 감정','가사 · 가치관','가사 · 소재','가사 · 표현','가사 · 화자','가사 · 새 감정','가사 · 새 가치관','가사 · 새 표현','가사 · 상황 흐름','가사 · 밝기'];
+const BLK_KO={'소리 · clap':'소리 · 전체 느낌 (CLAP)','소리 · librosa':'소리 · 음색 · 빠르기 (librosa)','소리 · mood':'소리 · 분위기','소리 · instrument':'소리 · 악기','소리 · essentia':'소리 · 리듬 · 조성 (essentia)','소리 · effnet':'소리 · 장르 결 (EffNet)','가사 · 새 감정':'가사 · 새 감정 (키워드)','가사 · 새 가치관':'가사 · 새 가치관 (키워드)','가사 · 새 표현':'가사 · 새 표현 (키워드)','가사 · 상황 흐름':'가사 · 상황 · 흐름 (새)','가사 · 밝기':'가사 · 밝기 (새)'};
 let tuneReady=false,pvTimer=null,pvSeq=0;
 async function initTune(){
   const r=await api('GET','/api/admin/settings');S.settings=r.settings;

@@ -52,8 +52,19 @@ def load(c, taxonomy: str = "v2") -> E.Materials:
         "SELECT song_ids FROM sm.fan_groups WHERE active ORDER BY id")]
     m = E.Materials(ids=ids, sound=sound, lyrics=lyr, lines=lines, taxonomy=tax[0], sections=secs,
                        fan_groups=fg, info=info)
+    m.lyrics_v2 = load_v2(c, ids)
     m.setlist_source = src
     return m
+
+
+def load_v2(c, ids) -> dict:
+    """새 가사 분석(sm.song_lyrics_v2). 벡터는 float32 바이트 → 배열"""
+    cols = ", ".join(E.V2_VECS)
+    out = {}
+    for r in c.execute(f"SELECT song_id, {cols}, addressee, stage, bright FROM sm.song_lyrics_v2 WHERE song_id = ANY(%s)", (ids,)):
+        out[r[0]] = {"vecs": {k: np.frombuffer(bytes(b), dtype="<f4") for k, b in zip(E.V2_VECS, r[1:8])},
+                     "addressee": r[8], "stage": r[9], "bright": r[10]}
+    return out
 
 
 def _cur(c):

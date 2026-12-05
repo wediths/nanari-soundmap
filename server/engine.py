@@ -24,6 +24,15 @@ SOUND_BLOCKS = ["clap", "librosa", "mood", "instrument", "essentia", "effnet"]
 LYRIC_DOMS = ["emotion", "value", "imagery", "expression", "perspective"]
 DOM_KO = {"emotion": "감정", "value": "가치관", "imagery": "소재", "expression": "표현", "perspective": "화자"}
 LETTERS = "ABCDEFGHIJKLMNOP"
+# 새 가사 블록 (2026-12-05, 분석가 PoC poc_keyword: embed.py distances 'mean', situation_dist.py sit_blocks, map_trial.py)
+V2_KW = {"emotion": "가사 · 새 감정", "value": "가사 · 새 가치관", "expression": "가사 · 새 표현"}
+V2_SIT, V2_BRIGHT = "가사 · 상황 흐름", "가사 · 밝기"
+V2_BLOCKS = [*V2_KW.values(), V2_SIT, V2_BRIGHT]
+V2_VECS = ["kw_emotion", "kw_value", "kw_expression", "situation", "arc_start", "arc_end", "arc_shape"]
+ADDRESSEE = ["연인 · 사랑하는 상대", "팬 · 청중", "친구 · 동료", "가족", "자기 자신 (독백)",
+             "불특정한 '너' (위로 · 응원 대상)", "의인화된 대상 (밤 · 시간 · 계절 등)", "목록에 없음"]
+STAGES = ["시련 · 상처의 한가운데", "버팀 · 희망을 붙듦", "회복 · 해낸 뒤", "되돌아봄 · 회상", "새 출발 · 시작 직전", "해당 없음"]
+SIT_W = {"addressee": 1.0, "situation": 1.0, "arc": 1.0, "stage": 0.5}
 FILLER = {"oh", "yeah", "ooh", "woo", "wow", "la", "na", "hey", "uh", "ah", "whoa"}
 
 
@@ -38,6 +47,7 @@ class Materials:
     fan_groups: list[list[int]]          # 팬 묶음마다 곡 id
     info: dict[int, dict] | None = None  # id → 소리 정보(lufs 등). 진하기에 씀
     setlist_source: str | None = None    # 세트리스트 출처(sm.setlist_sections.source)
+    lyrics_v2: dict[int, dict] | None = None  # id → 새 가사 분석(벡터 · 대상 · 단계 · 밝기). 없는 곡은 빠짐
 
 
 # ── 1. 블록 거리 ─────────────────────────────────────
@@ -140,9 +150,40 @@ def block_distances(m: Materials, round_to: int | None = 3):
     for d in LYRIC_DOMS:
         idx = [j for j, c in enumerate(cols) if c["dom"] == d]
         BL["가사 · " + DOM_KO[d]] = stdz(_cosd(Zl[:, idx]))
+    BL.update(v2_blocks(m, stdz))
     if round_to is not None:
         BL = {b: np.round(v, round_to) for b, v in BL.items()}
     return BL
+
+
+def v2_missing(m: Materials) -> list[int]:
+    """새 가사 분석이 없는 지도 곡"""
+    v = m.lyrics_v2 or {}
+    return [s for s in m.ids if s not in v]
+
+
+def v2_blocks(m: Materials, stdz) -> dict:
+    """새 가사 블록 5개. 지도 곡 모두에 분석이 있을 때만 만든다(하나라도 없으면 빈 dict: 비중을 주면 계산 쪽에서 알림)."""
+    if not m.ids or v2_missing(m):
+        return {}
+    V = [m.lyrics_v2[s] for s in m.ids]
+    N = len(V)
+    cos = lambda k: 1 - (lambda X: X @ X.T)(np.stack([v["vecs"][k] for v in V]).astype(float))
+
+    def z(D):
+        D = D.copy(); np.fill_diagonal(D, 0); return stdz(D)
+    out = {name: z(cos("kw_" + d)) for d, name in V2_KW.items()}
+    A = np.array([[float(v["addressee"].get(t, 0)) for t in ADDRESSEE] for v in V])
+    A = A / np.maximum(np.linalg.norm(A, axis=1, keepdims=True), 1e-9)
+    st = [v["stage"] for v in V]
+    SG = np.array([[0 if a == b and a != "해당 없음" else 0.5 if a == b else 1 for b in st] for a in st], float)
+    sb = {"addressee": z(1 - A @ A.T), "situation": z(cos("situation")),
+          "arc": z(sum(cos(k) for k in ("arc_start", "arc_end", "arc_shape")) / 3), "stage": z(SG)}
+    out[V2_SIT] = stdz(sum(SIT_W[k] * sb[k] for k in SIT_W) / sum(SIT_W.values()))
+    X = np.array([[2 * v["bright"]["overall"], v["bright"]["start"], v["bright"]["end"], v["bright"]["intensity"]] for v in V], float)
+    out[V2_BRIGHT] = stdz(np.sqrt(((X[:, None, :] - X[None, :, :]) ** 2).sum(-1)))
+    assert all(D.shape == (N, N) for D in out.values())
+    return out
 
 
 # ── 2. 공연 블록 ─────────────────────────────────────

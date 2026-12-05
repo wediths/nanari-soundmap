@@ -93,6 +93,28 @@ CREATE TABLE IF NOT EXISTS sm.song_lyrics (
   uploaded_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 새 가사 분석(2026-12-05, 분석가 PoC poc_keyword): 분류표 대신 LLM이 뽑은 키워드 · 상황 · 흐름 · 밝기.
+-- 거리는 계산할 때 만든다(곡 묶음이 바뀌면 표준점수가 달라지므로). 벡터는 float32 리틀엔디언, 길이 1로 맞춘 값.
+CREATE TABLE IF NOT EXISTS sm.song_lyrics_v2 (
+  song_id       integer PRIMARY KEY,
+  kw_emotion    bytea NOT NULL,                  -- 감정 키워드 벡터를 비중(max 0.05)으로 더해 길이 1로
+  kw_value      bytea NOT NULL,                  -- 가치관
+  kw_expression bytea NOT NULL,                  -- 표현
+  situation     bytea NOT NULL,                  -- 처지 한 구
+  arc_start     bytea NOT NULL,                  -- 출발점
+  arc_end       bytea NOT NULL,                  -- 도착점
+  arc_shape     bytea NOT NULL,                  -- 변화 모양
+  dim           integer NOT NULL,
+  addressee     jsonb NOT NULL,                  -- 말 거는 대상 갈래 → 확신도(갈래별 최댓값)
+  stage         text NOT NULL,                   -- 이야기 단계
+  bright        jsonb NOT NULL,                  -- {overall, start, end, intensity}
+  parsed        jsonb NOT NULL,                  -- 뽑은 결과 원본(키워드 · 상황 · 밝기). 기록 · 나중 표시용
+  model         text NOT NULL,                   -- 뽑은 모델
+  embed_model   text NOT NULL,                   -- 임베딩 모델
+  uploaded_by   text NOT NULL,
+  uploaded_at   timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS sm.taxonomies (
   version     text PRIMARY KEY,                  -- v2
   domains     jsonb NOT NULL,

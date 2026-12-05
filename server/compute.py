@@ -26,7 +26,7 @@ LETTERS = "ABCDEFGHIJKL"
 PALETTE = dict(zip("ABCDEFGHIJKLMNOP", ["#6541f2", "#ff4242", "#ff9200", "#008dcf", "#00bf40", "#e846cd", "#9c5800", "#ff9b61",
                                         "#48ad00", "#878a93", "#6c3a7e", "#04707c", "#827f00", "#e26b1b", "#786107", "#7885f8"]))
 N_NEAR = 10
-BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS)]
+BLOCKS = [*("소리 · " + b for b in E.SOUND_BLOCKS), *("가사 · " + E.DOM_KO[d] for d in E.LYRIC_DOMS), *E.V2_BLOCKS]
 NUM_KEYS = {"mix": (0, 100), "k": (2, 12), "cb": (0, 10), "setw": (0, 10), "setT": (1, 50), "fgw": (0, 10),
             "pinw": (0, 10), "apw": (0, 10)}
 # 없어도 되는 값(빠지면 기본값). 비슷한 곡 거리 기준 · 경계 곡 기준 (2026-12-04)
@@ -81,7 +81,20 @@ def check_setting(d: dict, song_ids: set[int] | None = None) -> list[str]:
 
 
 def canon(d: dict) -> str:
-    return json.dumps({k: v for k, v in d.items() if k != "view"}, sort_keys=True, ensure_ascii=False)
+    """설정 비교용. 비중 0인 블록은 없는 것과 같다(새 블록이 생겨 0으로 채워져도 같은 설정)."""
+    d = {k: v for k, v in d.items() if k != "view"}
+    if isinstance(d.get("w"), dict):
+        d["w"] = {b: v for b, v in d["w"].items() if v}
+    return json.dumps(d, sort_keys=True, ensure_ascii=False)
+
+
+def check_blocks(m, BL: dict, st: dict):
+    """비중을 준 블록을 계산할 수 있는지. 새 가사 블록은 지도 곡 모두에 분석이 있어야 한다."""
+    lack = [b for b, v in st["w"].items() if v and b not in BL]
+    if lack:
+        miss = E.v2_missing(m)
+        raise ValueError(f"{', '.join(lack)} 블록에 비중을 줬지만 새 가사 분석이 없는 곡이 {len(miss)}곡 있습니다"
+                         f" (곡 번호 {', '.join(map(str, miss[:20]))}{' 외' if len(miss) > 20 else ''}). 비중을 0으로 두거나 분석을 올립니다.")
 
 
 def letter_map(lab, ids, base: dict | None):
@@ -136,6 +149,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     if errs:
         raise ValueError("설정값이 맞지 않습니다: " + "; ".join(errs))
     BL = E.block_distances(m)
+    check_blocks(m, BL, st)
     F0, lab, _ = E.fuse(m, BL, st)
 
     bmap = {s["id"]: s for s in base["songs"]} if base else {}
@@ -249,6 +263,7 @@ _cache: dict = {"key": None, "m": None, "BL": None}
 MATERIALS_KEY = """SELECT (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.map_songs),
                           (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_sound),
                           (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_lyrics),
+                          (SELECT count(*) || '/' || coalesce(max(uploaded_at)::text, '') FROM sm.song_lyrics_v2),
                           (SELECT count(*) || '/' || coalesce(max(imported_at)::text, '') FROM sm.setlist_sections),
                           (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.fan_groups),
                           (SELECT count(*) || '/' || coalesce(max(updated_at)::text, '') FROM sm.app_state)"""
@@ -269,6 +284,7 @@ def preview(c, st: dict, base: dict | None) -> dict:
     errs = check_setting(st, set(m.ids))
     if errs:
         raise ValueError("; ".join(errs))
+    check_blocks(m, BL, st)
     F0, lab, _ = E.fuse(m, BL, st)
     l2, kept = letter_map(lab, m.ids, base)
     nb = E.neighbors(F0, lab, st["cb"], k=N_NEAR, pct=opt(st, "near_pct"), kmin=int(opt(st, "near_min")))
