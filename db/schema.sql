@@ -115,6 +115,20 @@ CREATE TABLE IF NOT EXISTS sm.song_lyrics_v2 (
   uploaded_at   timestamptz NOT NULL DEFAULT now()
 );
 
+-- 곡 패널 태그(2026-12-05, 분석가 PoC poc_keyword/tags.py): 곡마다 LLM이 만든 짧은 말 2~3개.
+-- 화면(공개 판 songs[].tags)에는 긴 버전을 순서 그대로 쓴다. 짧은 버전은 저장만. 지도 계산에는 쓰지 않는다.
+-- 새 태그가 없는 곡은 공개 판에서 태그를 비운다(옛 분류표 태그 engine.lyric_tags 는 쓰지 않음).
+CREATE TABLE IF NOT EXISTS sm.song_tags (
+  song_id       integer PRIMARY KEY,
+  tags_full     jsonb NOT NULL,                  -- ["감정", "상황 · 주제", "소재 · 장면"] 화면용
+  reason_full   text NOT NULL DEFAULT '',
+  tags_short    jsonb NOT NULL,                  -- 짧은 버전(저장만)
+  reason_short  text NOT NULL DEFAULT '',
+  model         text NOT NULL,
+  uploaded_by   text NOT NULL,
+  uploaded_at   timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS sm.taxonomies (
   version     text PRIMARY KEY,                  -- v2
   domains     jsonb NOT NULL,

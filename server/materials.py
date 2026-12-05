@@ -87,3 +87,9 @@ def first_setlist_source(c) -> str | None:
     r = _cur(c).execute(
         "SELECT source FROM sm.setlist_sections GROUP BY source ORDER BY min(imported_at) LIMIT 1").fetchone()
     return r[0] if r else None
+
+
+def song_tags(c) -> dict[int, list[str]]:
+    """곡 id → 곡 패널 태그(sm.song_tags 긴 버전). 지도 계산(compute.build)과 태그만 반영(song_tags.py)에서 같이 쓴다."""
+    from psycopg.rows import tuple_row
+    return dict(c.cursor(row_factory=tuple_row).execute("SELECT song_id, tags_full FROM sm.song_tags").fetchall())

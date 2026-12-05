@@ -17,7 +17,7 @@ from scipy.optimize import linear_sum_assignment
 
 from . import engine as E
 from . import simdb
-from .materials import first_setlist_source, load
+from .materials import first_setlist_source, load, song_tags
 from .snapshot import SCHEMA, check as check_snapshot
 
 LETTERS = "ABCDEFGHIJKL"
@@ -186,7 +186,9 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     mw, mr, _ = E.mix_ratios(F0, lab)
     sc = E.show_counts(m)
     en = E.energy_levels(m)
-    tags = E.lyric_tags(m)
+    # 곡 패널 태그: sm.song_tags 긴 버전(가사 계산 방식과 상관없음). 없는 곡은 빈칸(옛 분류표 태그는 쓰지 않음)
+    tg = song_tags(c)
+    tags = {s: tg.get(s, []) for s in ids}
     kind = dict(c.execute("SELECT song_id, kind FROM sm.map_songs").fetchall())
     hl = {r[0]: {"type": r[1], "video": r[2], "start": r[3], "end": r[4]}
           for r in c.execute("SELECT song_id, type, video, start_s, end_s FROM sm.highlights")}
@@ -229,7 +231,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     snap = {"schema": SCHEMA,
             "version": {"label": setting["name"], "created_at": datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds"),
                         "source": f"{run_label} · 설정 {setting['id']}", "setting": {k: v for k, v in st.items() if k != "view"},
-                        "layout": layout_note, "layout_input": lin, "near_rule": near_rule(st), "edge_rule": edge_rule(st), "setlist_source": m.setlist_source, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))"},
+                        "layout": layout_note, "layout_input": lin, "near_rule": near_rule(st), "edge_rule": edge_rule(st), "setlist_source": m.setlist_source, "meta": meta_src, "energy_rule": "tertile(mean(z(mood.energetic), z(lufs)))", "tags_source": "sm.song_tags(긴 버전)"},
             "clusters": clusters, "songs": songs}
     errs = check_snapshot(snap)
     if errs:

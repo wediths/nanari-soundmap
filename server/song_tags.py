@@ -1,0 +1,113 @@
+"""곡 패널 태그 (2026-12-05)
+
+분석가 PoC(음악 큐레이션 프리뷰/poc_keyword/tags.py)가 곡마다 만든 태그를 sm.song_tags 에 둔다.
+긴 버전은 공개 판 songs[].tags 에 쓰고(가사 계산 방식 v1/v2 와 상관없이), 짧은 버전은 저장만 한다.
+지도 계산에는 쓰지 않는다. 맥에서 pipeline/upload_tags.py 가 올린다(관리자 '맥 연결 키').
+
+  GET  /api/admin/tags                 지도 곡마다 태그(긴 · 짧은 버전) · 없는 곡
+  POST /api/admin/songs/{id}/tags      한 곡 올리기(있으면 바꿈)
+  GET  /api/admin/tags/pending         공개 중인 판과 태그가 다른 곡
+  POST /api/admin/publish-tags         공개 중인 판에 태그만 바꿔 넣은 새 판을 만들고 바로 공개(세션만)
+"""
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, Depends, HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from server.app import Actor, need_actor, need_session, sha256, tx
+from server.materials import song_tags
+
+router = APIRouter(prefix="/api/admin")
+MAX_TAG = 20        # 태그 하나 글자 수 상한(지금 긴 버전 최대 13)
+
+
+class TagSet(BaseModel):
+    tags: list[str] = Field(min_length=1, max_length=3)
+    reason: str = Field(default="", max_length=1000)
+
+
+class TagsIn(BaseModel):
+    full: TagSet
+    short: TagSet
+    model: str = Field(min_length=1, max_length=200)
+
+
+
+@router.get("/tags")
+def list_tags(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        rows = c.execute("""SELECT m.song_id, t.tags_full, t.tags_short, t.reason_full, t.model, t.uploaded_at
+                            FROM sm.map_songs m LEFT JOIN sm.song_tags t USING (song_id) WHERE m.included ORDER BY m.seq""").fetchall()
+    return {"songs": len(rows), "ids": [r["song_id"] for r in rows], "ready": sum(1 for r in rows if r["tags_full"] is not None),
+            "missing": [r["song_id"] for r in rows if r["tags_full"] is None], "tags": [r for r in rows if r["tags_full"] is not None]}
+
+
+@router.post("/songs/{sid}/tags")
+def put_tags(sid: int, body: TagsIn, a: Actor = Depends(need_actor)):
+    for name, ts in (("긴 버전", body.full), ("짧은 버전", body.short)):
+        t = [x.strip() for x in ts.tags]
+        if any(not x or len(x) > MAX_TAG for x in t) or len(set(t)) != len(t):
+            raise HTTPException(422, f"{name}: 태그는 1~{MAX_TAG}글자, 서로 달라야 합니다 {ts.tags}")
+        ts.tags = t
+    with tx() as c:
+        if not c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (sid,)).fetchone():
+            raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
+        c.execute("""INSERT INTO sm.song_tags (song_id, tags_full, reason_full, tags_short, reason_short, model, uploaded_by)
+                     VALUES (%s, %s, %s, %s, %s, %s, %s)
+                     ON CONFLICT (song_id) DO UPDATE SET tags_full = EXCLUDED.tags_full, reason_full = EXCLUDED.reason_full,
+                       tags_short = EXCLUDED.tags_short, reason_short = EXCLUDED.reason_short, model = EXCLUDED.model,
+                       uploaded_by = EXCLUDED.uploaded_by, uploaded_at = now()""",
+                  (sid, Jsonb(body.full.tags), body.full.reason, Jsonb(body.short.tags), body.short.reason, body.model, a.label))
+    return {"ok": True}
+
+
+# ── 태그만 사이트에 반영 ─────────────────────────────
+# 하이라이트만 반영(admin.publish-highlights)과 같은 방식: 공개 중인 판을 복사해 태그만 바꾸고 새 판으로 공개.
+# 좌표 · 무드 · 비슷한 곡은 그대로. 새 태그가 있는 곡만 바꾼다(없는 곡은 공개 중인 태그를 그대로 둠).
+
+def _diff(c):
+    cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+    if not cur:
+        raise HTTPException(404, "아직 공개한 버전이 없습니다.")
+    sid = cur["snapshot_id"]
+    d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()["data"]
+    tg = song_tags(c)
+    changed = [s for s in d["songs"] if s["id"] in tg and s.get("tags") != tg[s["id"]]]
+    return sid, d, tg, changed
+
+
+@router.get("/tags/pending")
+def tags_pending(a: Actor = Depends(need_actor)):
+    with tx() as c:
+        sid, d, tg, changed = _diff(c)
+    return {"live_id": sid, "changed": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]]} for s in changed],
+            "no_tags": [{"song_id": s["id"], "title": s["title"]} for s in d["songs"] if s["id"] not in tg]}
+
+
+@router.post("/publish-tags")
+def tags_apply(a: Actor = Depends(need_session)):
+    from server.snapshot import check as check_snapshot
+    with tx() as c:
+        c.execute("LOCK TABLE sm.publish_log IN SHARE ROW EXCLUSIVE MODE")   # 동시에 두 번 눌러도 한 번만
+        sid, d, tg, changed = _diff(c)
+        if not changed:
+            return {"ok": True, "unchanged": True, "live_id": sid}
+        for s in changed:
+            s["tags"] = tg[s["id"]]
+        d["version"]["source"] = f"{d['version'].get('source', '')} · 버전 {sid}에 태그 {len(changed)}곡 반영"
+        d["version"]["tags_source"] = "sm.song_tags(긴 버전)"
+        errs = check_snapshot(d)
+        if errs:
+            raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
+        canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        note = f"버전 {sid}에 태그만 반영: {len(changed)}곡"
+        n = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (d["version"]["label"], note, d["schema"], Jsonb(d), sha256(canon), len(d["songs"]), a.label)).fetchone()
+        c.execute("INSERT INTO sm.publish_log (snapshot_id, action, note, by_user) VALUES (%s, 'publish', %s, %s)",
+                  (n["id"], note, a.label))
+    print(f"[tags] 버전 {sid} → {n['id']} 태그 {len(changed)}곡 반영 · {a.label}", flush=True)
+    return {"ok": True, "from": sid, "live_id": n["id"], "changed": len(changed)}

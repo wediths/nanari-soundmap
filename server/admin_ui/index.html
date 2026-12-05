@@ -158,7 +158,7 @@ nav button{white-space:nowrap}
 </div>
 <div id="app" class="hidden">
 <header><h1>NANARI SOUND MAP 관리</h1>
-<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 구간</button><button data-t="mat">곡 목록</button><button data-t="stats">이용 기록</button></nav>
+<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 · 태그</button><button data-t="mat">곡 목록</button><button data-t="stats">이용 기록</button></nav>
 <span class="who" id="who"></span><button class="b" id="logout">로그아웃</button></header>
 <main>
 
@@ -249,6 +249,11 @@ nav button{white-space:nowrap}
   <div class="row"><input id="hlQ" placeholder="곡 이름으로 찾기"><span class="small mut">끝 시간을 비우면 시작부터 30초입니다.</span></div>
   <div id="hlPend" class="msg" role="status"></div>
   <table id="hlTable" class="small" style="margin-top:8px"></table><div id="hlPager"></div></div>
+ <div class="card"><h2>곡 태그</h2>
+  <p class="small mut" style="margin:0 0 6px">곡을 누르면 이용자 화면 곡 정보에 나오는 짧은 말입니다(긴 버전). 짧은 버전은 저장만 해 둡니다. 지도 계산에는 쓰지 않습니다. 맥에서 <code>pipeline/upload_tags.py</code>로 올리고, 새 태그가 없는 곡은 다음 지도 계산 때 태그가 비어 나갑니다.</p>
+  <div class="row"><input id="tgQ" placeholder="곡 이름이나 태그로 찾기" aria-label="곡 태그 찾기"><span class="small mut" id="tgN"></span></div>
+  <div id="tgPend" class="msg" role="status"></div>
+  <table id="tgTable" class="small" style="margin-top:8px"></table><div id="tgPager"></div></div>
 </section>
 
 <section id="t-mat" class="hidden">
@@ -746,7 +751,34 @@ function summaryHtml(sm){
 
 /* ── 하이라이트 구간 ── */
 let hlRows=[];
-async function loadHl(){const r=await api('GET','/api/admin/highlights');hlRows=r.highlights;renderHl();loadHlPend()}
+async function loadHl(){const r=await api('GET','/api/admin/highlights');hlRows=r.highlights;renderHl();loadHlPend();loadTags()}
+
+/* ── 곡 태그 (2026-12-05) ── */
+let tgRows=[],tgMissing=[];
+const tj=a=>(a||[]).map(esc).join(' · ');
+async function loadTags(){
+  try{const r=await api('GET','/api/admin/tags');tgRows=r.tags;tgMissing=r.missing;
+    $('#tgN').textContent=`지도 곡 ${r.songs}곡 중 태그 있는 곡 ${r.ready}곡`+(r.missing.length?` · 없는 곡 ${r.missing.length}곡: ${r.missing.map(title).join(', ')}`:'');
+    renderTags()}catch(e){$('#tgN').textContent=e.message}
+  loadTagPend()}
+async function loadTagPend(){const p=$('#tgPend');
+  try{const r=await api('GET','/api/admin/tags/pending');
+    if(!r.changed.length){p.className='msg';p.textContent='사이트에 보이는 태그와 저장한 태그가 모두 같습니다.';return}
+    const ex=r.changed.slice(0,3).map(x=>`<li>${esc(x.title)}: ${tj(x.before)||'(없음)'} → <b>${tj(x.after)}</b></li>`).join('');
+    p.className='msg attn';p.innerHTML=`저장했지만 사이트에 아직 반영하지 않은 곡 ${r.changed.length}개<ul style="margin:4px 0 0;padding-left:18px">${ex}${r.changed.length>3?`<li>그 밖에 ${r.changed.length-3}곡</li>`:''}</ul>
+     <div class="row" style="margin-top:6px"><button class="b p" id="tgApply">태그를 사이트에 반영</button><span class="small mut">지도 · 무드 · 비슷한 곡은 그대로 두고 태그만 바꿔 바로 공개합니다. 1분쯤 뒤 사이트에 보입니다.</span></div>`;
+    $('#tgApply').onclick=async()=>{if(!confirm(`태그 ${r.changed.length}곡을 사이트에 반영합니다. 지도는 바뀌지 않습니다.`))return;
+      try{const x=await api('POST','/api/admin/publish-tags');p.className='msg';
+        p.textContent=x.unchanged?'바뀐 내용이 없습니다.':`반영했습니다(버전 ${x.from} → ${x.live_id}, ${x.changed}곡). 1분쯤 뒤 사이트에 보입니다. 되돌리려면 '버전 · 공개' 탭에서 이전 버전(${x.from})을 다시 공개합니다.`;loadCommon()}
+      catch(e){p.className='msg err';p.textContent=e.message}}}
+  catch(e){p.className='msg err';p.textContent=e.message}}
+function renderTags(){
+  const q=$('#tgQ').value.trim().toLowerCase();
+  const pg=paged('tg',tgRows.filter(t=>!q||title(t.song_id).toLowerCase().includes(q)||[...t.tags_full,...t.tags_short].join(' ').toLowerCase().includes(q)),20);
+  $('#tgTable').innerHTML='<tr><th>곡</th><th>긴 버전 (화면)</th><th>짧은 버전 (저장만)</th></tr>'+pg.rows.map(t=>
+   `<tr><td>${esc(title(t.song_id))}</td><td title="${esc(t.reason_full||'')}">${tj(t.tags_full)}</td><td class="mut">${tj(t.tags_short)}</td></tr>`).join('');
+  $('#tgPager').innerHTML=pg.html}
+PGR.tg=renderTags;$('#tgQ').oninput=()=>{PG.tg=1;renderTags()};
 async function loadHlPend(){const p=$('#hlPend');
   try{const r=await api('GET','/api/admin/highlights/pending');
     if(!r.changed.length){p.className='msg';p.textContent='사이트에 보이는 하이라이트와 저장한 값이 모두 같습니다.';return}
