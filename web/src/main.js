@@ -505,6 +505,11 @@ function goHome() {
 
 /* ── 패널 ── */
 const panel = $('#panel')
+/* 잘린 태그(…)는 마우스를 올리면 전체 문장을 보여 줌. 잘렸을 때만 title을 붙임 */
+panel.querySelector('.p-tags').addEventListener('mouseover', (e) => {
+  const sp = e.target.closest('.p-tags span'); if (!sp) return
+  if (sp.scrollWidth > sp.clientWidth + 1) sp.title = sp.textContent; else sp.removeAttribute('title')
+})
 function renderPanel(focus) {
   if (sel < 0) { panel.hidden = true; document.body.classList.remove('has-sel'); setListen(false); return }
   const s = SONGS[sel]
