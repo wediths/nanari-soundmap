@@ -29,7 +29,23 @@ const isWide = () => innerWidth >= 900 || (innerWidth >= 640 && innerHeight < 52
 const WHITE = new THREE.Color('#ffffff')
 const moodColor = (k) => (isLight() ? MOOD_L[k] : MOOD[k][1])
 const songHex = (i) => (isLight() ? MOOD_L[SONGS[i].cl] : SONGS[i][THEME[theme].song])
-const BG = new THREE.Color(THEME[theme].bg)
+/* 시즌 스킨: 12월 1~31일(한국 시간)에는 '눈 내리는 밤'(밤 테마에서만). 메뉴에서 끌 수 있고 끈 것은 그 해만 기억.
+   시험: 주소에 ?skin=winter(기간 밖에서도 켬) · ?skin=off(기간 안에서도 없음) */
+const KST = new Date(Date.now() + 9 * 3600e3)
+const SKIN = (() => {
+  const q = new URLSearchParams(location.search).get('skin')
+  if (q === 'winter') return 'winter'
+  if (q === 'off') return ''
+  return KST.getUTCMonth() === 11 ? 'winter' : ''
+})()
+const WINTER = { bg: '#0a1124' }
+const SKIN_KEY = 'sm-skin-off-' + KST.getUTCFullYear()
+let skinOff = (() => { try { return localStorage.getItem(SKIN_KEY) === '1' } catch (e) { return false } })()
+const winterOn = () => SKIN === 'winter' && !skinOff && !isLight()
+const bgHex = () => (winterOn() ? WINTER.bg : THEME[theme].bg)
+const BG = new THREE.Color(bgHex())
+/* 셰이더는 색을 그대로 내보내므로 배경과 같은 색이 되도록 화면 색 공간 값으로 맞춘 사본 */
+const FOG = BG.clone().convertLinearToSRGB()
 
 /* ── 지형 계산 ── */
 const XR = 11.5, ZR = 9.5 /* 지형 반폭 */
@@ -116,7 +132,8 @@ const U = {
   uRip: { value: new THREE.Vector3(0, 0, -100) } /* x, z, 시작 시각 */,
   uRipAmp: { value: 0 },
   uIdle: { value: REDUCED ? 0 : 1 },
-  uFogColor: { value: BG },
+  uFogColor: { value: FOG },
+  uSkin: { value: 0 } /* 겨울 스킨 1 */,
   uGlowCol: { value: new THREE.Color(THEME[theme].glow) },
   uFogNear: { value: 26 },
   uFogFar: { value: 52 },
@@ -141,23 +158,26 @@ const lineMat = new THREE.ShaderMaterial({
   uniforms: U,
   vertexShader: waveGLSL + /* glsl */ `
 attribute vec3 color;
-varying vec3 vCol; varying float vFog; varying float vGlow;
+varying vec3 vCol; varying float vFog; varying float vGlow; varying float vH;
 uniform float uFogNear; uniform float uFogFar;
 void main() {
   vec3 p = position;
   float r = rip(p.xz);
   p.y += r + idle(p.xz);
   vGlow = clamp(abs(r) * 1.6, 0.0, 1.0);
-  vCol = color;
+  vCol = color; vH = aH;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   vFog = smoothstep(uFogNear, uFogFar, -mv.z);
   gl_Position = projectionMatrix * mv;
 }`,
   fragmentShader: /* glsl */ `
-uniform vec3 uFogColor; uniform vec3 uGlowCol;
-varying vec3 vCol; varying float vFog; varying float vGlow;
+uniform vec3 uFogColor; uniform vec3 uGlowCol; uniform float uSkin;
+varying vec3 vCol; varying float vFog; varying float vGlow; varying float vH;
 void main() {
   vec3 c = mix(vCol, uGlowCol, vGlow * 0.5);
+  /* 겨울 스킨: 높은 능선 끝은 눈이 쌓인 듯 희게, 골짜기의 보이는 선은 따뜻한 빛 */
+  c = mix(c, vec3(0.92, 0.96, 1.0), smoothstep(0.6, 1.0, vH) * 0.5 * uSkin);
+  c *= mix(vec3(1.0), vec3(1.5, 1.12, 0.72), (1.0 - smoothstep(0.02, 0.3, vH)) * smoothstep(0.16, 0.32, max(vCol.r, max(vCol.g, vCol.b))) * uSkin);
   gl_FragColor = vec4(mix(c, uFogColor, vFog), 1.0);
 }`,
 })
@@ -181,10 +201,11 @@ void main() { gl_FragColor = vec4(uFogColor, 1.0); }`,
 
 const base = new THREE.Color(THEME.dark.valley)
 const baseL = new THREE.Color(THEME.light.valley)
-const BG_D = new THREE.Color(THEME.dark.bg), BG_L = new THREE.Color(THEME.light.bg)
+const BG_D = new THREE.Color(THEME.dark.bg).convertLinearToSRGB(), BG_W = new THREE.Color(WINTER.bg).convertLinearToSRGB(), BG_L = new THREE.Color(THEME.light.bg)
 const lineGeos = []
 const tmpL = new THREE.Color()
 const tmpC = new THREE.Color()
+const tmpW = new THREE.Color()
 const terrain = new THREE.Group()
 scene.add(terrain)
 for (let r = 0; r < ROWS; r++) {
@@ -192,6 +213,7 @@ for (let r = 0; r < ROWS; r++) {
   const pos = new Float32Array(COLS * 3)
   const col = new Float32Array(COLS * 3)
   const colL = new Float32Array(COLS * 3)
+  const colW = new Float32Array(COLS * 3)
   const ah = new Float32Array(COLS)
   const cpos = new Float32Array(COLS * 2 * 3)
   const ctop = new Float32Array(COLS * 2)
@@ -220,6 +242,8 @@ for (let r = 0; r < ROWS; r++) {
     /* 가장자리 능선은 바탕색으로 사라지게(네모난 판이 보이지 않도록) */
     const rr = Math.hypot(x / XR, z / ZR)
     const ef = 1 - THREE.MathUtils.smoothstep(rr, 0.6, 0.98)
+    tmpW.copy(cc).lerp(BG_W, 1 - ef)
+    colW.set([tmpW.r, tmpW.g, tmpW.b], c * 3)
     cc.lerp(BG_D, 1 - ef)
     col.set([cc.r, cc.g, cc.b], c * 3)
     /* 종이 위: 골짜기는 옅은 회색, 높을수록 무리 색이 진해짐 */
@@ -233,7 +257,7 @@ for (let r = 0; r < ROWS; r++) {
   const lg = new THREE.BufferGeometry()
   lg.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   lg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(isLight() ? colL : col), 3))
-  lineGeos.push({ g: lg, dark: col, light: colL })
+  lineGeos.push({ g: lg, dark: col, light: colL, winter: colW })
   lg.setAttribute('aH', new THREE.BufferAttribute(ah, 1))
   const line = new THREE.Line(lg, lineMat)
   line.frustumCulled = false
@@ -252,6 +276,46 @@ for (let r = 0; r < ROWS; r++) {
   curtain.frustumCulled = false
   terrain.add(curtain)
 }
+
+/* ── 겨울 스킨: 천천히 내리는 눈. 지형과 같은 3D 공간에 두고, 카메라 쪽에 더 많이 ── */
+const snow = (() => {
+  const NS = 1100, sp = new Float32Array(NS * 3), sd = new Float32Array(NS * 2)
+  for (let i = 0; i < NS; i++) {
+    sp.set([(Math.random() * 2 - 1) * 16, Math.random() * 13, -6 + Math.pow(Math.random(), 0.6) * 26], i * 3)
+    sd.set([Math.random(), 0.5 + Math.random()], i * 2)
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(sp, 3))
+  g.setAttribute('aSeed', new THREE.BufferAttribute(sd, 2))
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uPx: { value: Math.min(devicePixelRatio, 2) } },
+    vertexShader: /* glsl */ `
+uniform float uTime; uniform float uPx; attribute vec2 aSeed; varying float vA;
+void main() {
+  vec3 p = position;
+  p.y = mod(p.y - uTime * (0.32 + 0.28 * aSeed.y), 13.0) - 0.5;
+  p.x += sin(uTime * 0.35 + aSeed.x * 40.0) * 0.45;
+  p.z += cos(uTime * 0.27 + aSeed.x * 23.0) * 0.3;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_PointSize = (3.0 + 6.0 * aSeed.y * aSeed.y) * 22.0 / -mv.z * uPx;
+  vA = (0.18 + 0.4 * aSeed.x) * (1.0 - smoothstep(24.0, 48.0, -mv.z)) * smoothstep(-0.5, 0.6, p.y);
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: /* glsl */ `
+varying float vA;
+void main() {
+  float d = length(gl_PointCoord - 0.5);
+  float a = (smoothstep(0.5, 0.0, d) * 0.8 + smoothstep(0.22, 0.05, d) * 0.4) * vA;
+  gl_FragColor = vec4(vec3(0.86, 0.92, 1.0) * a, 1.0);
+}`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  })
+  const pts = new THREE.Points(g, m)
+  pts.frustumCulled = false
+  pts.visible = false
+  scene.add(pts)
+  return pts
+})()
 
 /* ── 곡 표시: 봉우리 위에 선 핀(가는 기둥 + 빛나는 점) ── */
 const LIFT = 0.42
@@ -279,15 +343,20 @@ haloGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 
 haloGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3))
 haloGeo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(N), 1))
 const haloMat = new THREE.ShaderMaterial({
-  uniforms: { map: { value: haloTex }, uScale: { value: 1 }, uLight: { value: 0 } },
+  uniforms: { map: { value: haloTex }, uScale: { value: 1 }, uLight: { value: 0 }, uTime: U.uTime, uSkin: U.uSkin },
   vertexShader: /* glsl */ `
-attribute float size; attribute vec3 color; varying vec3 vCol; uniform float uScale;
-void main() { vCol = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
+attribute float size; attribute vec3 color; varying vec3 vCol; varying float vTw; uniform float uScale; uniform float uTime;
+void main() {
+  /* 겨울 스킨: 점마다 다른 때 · 빠르기로 가끔 밝아짐(전구) */
+  float h = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453);
+  vTw = pow(0.5 + 0.5 * sin(uTime * (0.6 + 1.1 * h) + h * 6.2832), 8.0);
+  vCol = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: /* glsl */ `
-uniform sampler2D map; uniform float uLight; varying vec3 vCol;
+uniform sampler2D map; uniform float uLight; uniform float uSkin; varying vec3 vCol; varying float vTw;
 void main() {
   float a = texture2D(map, gl_PointCoord).a;
-  gl_FragColor = uLight > 0.5 ? vec4(vCol, a * 0.5) : vec4(vCol * a, 1.0);
+  vec3 bulb = mix(vCol, vec3(1.0, 0.94, 0.82), vTw * 0.45 * uSkin) * (1.0 + uSkin * (1.1 * vTw - 0.2));
+  gl_FragColor = uLight > 0.5 ? vec4(vCol, a * 0.5) : vec4(bulb * a, 1.0);
 }`,
   transparent: true,
   depthWrite: false,
@@ -1473,11 +1542,16 @@ function freeShiftY() {
 function applyTheme() {
   const T = THEME[theme]
   document.documentElement.dataset.theme = theme
-  BG.set(T.bg)
+  const W = winterOn()
+  document.documentElement.dataset.skin = W ? 'winter' : ''
+  BG.set(bgHex())
+  FOG.copy(BG).convertLinearToSRGB()
   renderer.setClearColor(BG, 1)
   scene.fog.color.copy(BG)
+  U.uSkin.value = W ? 1 : 0
+  snow.visible = W && !REDUCED
   U.uGlowCol.value.set(T.glow)
-  lineGeos.forEach(({ g, dark, light }) => { g.attributes.color.array.set(isLight() ? light : dark); g.attributes.color.needsUpdate = true })
+  lineGeos.forEach(({ g, dark, light, winter }) => { g.attributes.color.array.set(isLight() ? light : W ? winter : dark); g.attributes.color.needsUpdate = true })
   SONGS.forEach((s, i) => songCol[i].set(songHex(i)))
   const L = isLight()
   haloMat.uniforms.uLight.value = L ? 1 : 0
@@ -1492,8 +1566,18 @@ function applyTheme() {
   tb.setAttribute('aria-label', L ? '다크 모드로 바꾸기' : '라이트 모드로 바꾸기')
   tb.setAttribute('title', L ? '다크 모드' : '라이트 모드')
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.content = T.bg
+  if (meta) meta.content = bgHex()
+  const sk = $('#opt-skin')
+  sk.hidden = !SKIN
+  sk.setAttribute('aria-pressed', String(W))
 }
+/* 눈 내리는 밤 켜고 끄기. 라이트 테마에서 켜면 밤 테마로 바꿔 보여 줌 */
+$('#opt-skin').addEventListener('click', () => {
+  if (winterOn()) skinOff = true
+  else { skinOff = false; if (isLight()) { theme = 'dark'; try { localStorage.setItem('nanari-terrain-theme', theme) } catch (e) {} } }
+  try { if (skinOff) localStorage.setItem(SKIN_KEY, '1'); else localStorage.removeItem(SKIN_KEY) } catch (e) {}
+  applyTheme()
+})
 $('#theme-btn').addEventListener('click', () => {
   theme = isLight() ? 'dark' : 'light'
   try { localStorage.setItem('nanari-terrain-theme', theme) } catch (e) {}

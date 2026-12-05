@@ -75,6 +75,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 #app{position:fixed;inset:0}
+/* 시즌 스킨 '눈 내리는 밤'(12월, 밤 테마): 남색 밤하늘 · 위쪽은 더 푸르게 · 아래쪽에 따뜻한 빛. 패널 · 버튼도 남색 유리 */
+:root[data-skin="winter"] #app::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 45% at 50% 105%,rgba(255,176,96,.10),rgba(255,176,96,0) 70%),linear-gradient(to bottom,rgba(52,84,160,.16),rgba(52,84,160,0) 45%)}
+:root[data-skin="winter"]{--bg:#0a1124;--glass:rgba(16,27,56,.68);--glass2:rgba(12,21,46,.86);--vig:rgba(4,8,20,.65)}
+:root[data-skin="winter"] .mood{background:rgba(10,17,36,.66)}
+:root[data-skin="winter"] header::before{background:radial-gradient(closest-side,rgba(10,17,36,.7) 50%,rgba(10,17,36,0))}
+:root[data-skin="winter"] header .wm,:root[data-skin="winter"] header .sub,:root[data-skin="winter"] header .cap{text-shadow:0 0 2px rgba(10,17,36,.8),0 0 8px rgba(10,17,36,.7)}
+:root[data-skin="winter"] #guide .g-note::before{background:radial-gradient(closest-side,rgba(10,17,36,.9) 58%,rgba(10,17,36,0))}
 #app canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 #app canvas:active{cursor:grabbing}
 .vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,var(--vig) 100%)}
@@ -767,6 +774,7 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
   <p class="mh">보기</p>
   <button class="row" id="opt-solo" aria-pressed="true">솔로곡 표시<span class="sw" aria-hidden="true"><i></i></span></button>
   <button class="row" id="opt-nb" aria-pressed="true">비슷한 곡 10개<span class="sw" aria-hidden="true"><i></i></span></button>
+  <button class="row" id="opt-skin" aria-pressed="false" hidden>눈 내리는 밤<span class="sw" aria-hidden="true"><i></i></span></button>
   <span class="hr"></span>
   <p class="mh">정보</p>
   <button class="row" id="open-guide">사용법 다시 보기<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5"/></svg></button>
