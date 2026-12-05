@@ -78,6 +78,21 @@ tr.click{cursor:pointer}
 .steps{margin:6px 0 10px;padding-left:20px;font-size:13px}
 .steps li{margin:2px 0}
 .two{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;align-items:start}
+/* 접근성 (2026-12-05): 입력칸 테두리 대비 3:1 이상, 키보드 초점 표시, 작은 버튼 누를 자리 24px, 바뀐 값은 색 말고 글자로도 */
+:root{--field:#8e8c86}
+input,select,textarea{border-color:var(--field)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=range]:focus-visible{outline-offset:4px}
+.click[tabindex]:focus-visible,tr.click:focus-visible td{outline:2px solid var(--acc);outline-offset:-2px}
+.x{min-height:24px;padding:2px 4px;border-radius:4px}
+.pager .pg{min-height:24px}
+.ctl.chg label::after{content:" · 바뀜";font-size:11px;color:var(--mut)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+/* 좁은 창 · 확대(200%)에서 메뉴 글자가 한 자씩 세로로 깨지지 않게: 줄바꿈은 메뉴 단위로 */
+header{flex-wrap:wrap;row-gap:4px}
+nav button{white-space:nowrap}
+@media (max-width:899px){.tgrid{grid-template-columns:1fr}.tgrid>.side-r{grid-column:auto;grid-template-columns:1fr}#map{height:70vh;min-height:360px}}
 @media (max-width:1100px){.two{grid-template-columns:1fr}}
 </style>
 </head>
@@ -86,7 +101,7 @@ tr.click{cursor:pointer}
   <h2>SOUND MAP 관리 로그인</h2>
   <form id="lf"><label>아이디<input name="u" autocomplete="username" required></label>
   <label>비밀번호<input name="p" type="password" autocomplete="current-password" required></label>
-  <button class="b p" type="submit">로그인</button><div id="lmsg" class="msg err hidden"></div></form>
+  <button class="b p" type="submit">로그인</button><div id="lmsg" class="msg err hidden" role="alert"></div></form>
 </div>
 <div id="app" class="hidden">
 <header><h1>NANARI SOUND MAP 관리</h1>
@@ -97,7 +112,7 @@ tr.click{cursor:pointer}
 <section id="t-tune" class="hidden">
  <div class="tgrid">
   <div class="card"><h2>설정</h2>
-   <select id="setSel" style="width:100%"></select>
+   <select id="setSel" style="width:100%" aria-label="불러올 설정"></select>
    <p class="small mut" id="setInfo"></p>
    <h3>기본</h3><div id="ctlMain"></div>
    <h3>항목별 반영 세기</h3><div id="ctlW"></div>
@@ -121,7 +136,7 @@ tr.click{cursor:pointer}
   </div>
   <div class="side-r">
    <div class="card hidden" id="songCard"><div id="songDetail" class="small"></div></div>
-   <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small"></div></div>
+   <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small" aria-live="polite"></div></div>
    <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p>
     <div class="row" style="margin-bottom:6px"><button class="b" id="clCopy">무드별 곡 목록 복사</button><span class="small" id="clCopyMsg"></span></div><table id="clTable" class="small"></table></div>
    <div class="card"><h2>무드가 바뀐 곡</h2><div class="list small" id="changed"></div></div>
@@ -129,7 +144,7 @@ tr.click{cursor:pointer}
     <input id="setName" placeholder="설정 이름" style="width:100%;margin-bottom:6px">
     <input id="setNote" placeholder="메모 (선택)" style="width:100%;margin-bottom:8px">
     <div class="row"><button class="b" id="saveSet">설정만 저장</button><button class="b p" id="mkDraft">저장하고 시안 만들기</button></div>
-    <div id="runMsg"></div>
+    <div id="runMsg" role="status"></div>
    </div>
   </div>
  </div>
@@ -152,7 +167,7 @@ tr.click{cursor:pointer}
  </div>
  <div class="card">
   <div class="row"><input id="shQ" placeholder="공연 이름 · 날짜로 찾기" style="flex:1;min-width:200px">
-   <select id="shKind"><option value="main">단독 콘서트 · 팬미팅</option><option value="all">모든 일정</option></select>
+   <select id="shKind" aria-label="공연 목록 범위"><option value="main">단독 콘서트 · 팬미팅</option><option value="all">모든 일정</option></select>
    <label class="small"><input type="checkbox" id="shOnly"> 반영 중인 회차만</label></div>
   <table id="shTable" class="small" style="margin-top:8px"></table><div id="shPager"></div>
  </div>
@@ -169,7 +184,7 @@ tr.click{cursor:pointer}
 <section id="t-hl" class="hidden">
  <div class="card"><h2>하이라이트 구간</h2>
   <div class="row"><input id="hlQ" placeholder="곡 이름으로 찾기"><span class="small mut">끝 시간을 비우면 시작부터 30초입니다.</span></div>
-  <div id="hlPend" class="msg"></div>
+  <div id="hlPend" class="msg" role="status"></div>
   <table id="hlTable" class="small" style="margin-top:8px"></table><div id="hlPager"></div></div>
 </section>
 
@@ -185,14 +200,14 @@ tr.click{cursor:pointer}
   <div id="ncTokOut"></div>
   <h3 style="margin:14px 0 6px;font-size:14px">추가 후보</h3>
   <p class="small mut" style="margin:0 0 6px">음악 DB에 있지만 지도 곡 목록에 없는 곡입니다(다른 판 · 반주 버전 · 이미 있는 곡의 원곡은 뺐습니다). 지도에 넣지 않을 곡은 "후보에서 빼기"로 정리합니다.</p>
-  <div id="ncMsg"></div><table id="ncTable" class="small"></table></div>
+  <div id="ncMsg" role="status"></div><table id="ncTable" class="small"></table></div>
  <div class="card"><h2>지도 곡</h2><div class="row"><input id="matQ" placeholder="곡 이름 · 앨범으로 찾기" style="min-width:220px"></div>
   <table id="matTable" class="small" style="margin-top:8px"></table><div id="matPager"></div></div>
 </section>
 
 <section id="t-stats" class="hidden">
  <div class="card"><h2>이용 기록</h2>
-  <div class="row"><select id="stDays"><option value="1">최근 1일</option><option value="7" selected>최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option></select>
+  <div class="row"><select id="stDays" aria-label="이용 기록 기간"><option value="1">최근 1일</option><option value="7" selected>최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option></select>
    <button class="b" id="stRe">새로 고침</button>
    <span class="small mut">공개 지도(soundmap.nanari.today)에서 모읍니다. 방문은 브라우저 탭 하나를 한 번으로 셉니다. IP · 쿠키 · 기기 정보는 남기지 않습니다.</span></div>
   <div id="stSum" style="margin-top:10px"></div></div>
@@ -253,10 +268,18 @@ async function loadCommon(){
 const title=id=>(S.songById[id]&&S.songById[id].title)||('곡 '+id);
 const songIdFrom=v=>{const m=String(v).match(/#(\d+)\s*$/);if(m)return +m[1];const s=S.songs.find(x=>x.title===String(v).trim());return s?s.song_id:null};
 
+/* ── 키보드 (2026-12-05): 클릭으로 여는 행 · 곡 이름(.click)에 Tab으로 가서 Enter · 스페이스로 연다 ── */
+// 안내 글자(placeholder)만 있는 입력칸은 글자를 치면 이름이 사라지므로 같은 글을 이름으로도 붙인다
+new MutationObserver(()=>{$$('#app .click:not([tabindex])').forEach(el=>{el.tabIndex=0;if(el.tagName!=='TR')el.setAttribute('role','button')});
+  $$('#app input[placeholder]:not([aria-label])').forEach(el=>{if(!el.labels||!el.labels.length)el.setAttribute('aria-label',el.placeholder)})})
+  .observe(document.body,{childList:true,subtree:true});
+document.addEventListener('keydown',e=>{const el=e.target;if(!(el instanceof Element)||!el.matches('.click[tabindex]'))return;
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}});
+
 /* ── 탭 ── */
 const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,shows:loadShows,mat:loadMat,stats:loadStats};
 function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
-  $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));history.replaceState(null,'','#'+t);loaders[t]()}
+  $$('#tabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});history.replaceState(null,'','#'+t);loaders[t]()}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
 
 /* ── 지도 조정 ── */
@@ -304,8 +327,9 @@ async function loadSetting(id){
 }
 function ctl(key,label,lo,hi,step,get){
   const v=get(),orig=key.startsWith('w:')?(S.loaded.w||{})[key.slice(2)]||0:dv(S.loaded,key);
-  return `<div class="ctl${v!=orig?' chg':''}" data-k="${esc(key)}"><label>${esc(label)}</label><span class="v">${v}</span>
-   <input class="r" type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" title="불러온 값 ${orig??'-'}"></div>`;
+  const id='c_'+key.replace(/[^\w가-힣]/g,'_');
+  return `<div class="ctl${v!=orig?' chg':''}" data-k="${esc(key)}"><label for="${id}">${esc(label)}</label><span class="v" aria-hidden="true">${v}</span>
+   <input class="r" id="${id}" type="range" min="${lo}" max="${hi}" step="${step}" value="${v}" title="불러온 값 ${orig??'-'}" aria-describedby="${id}_o"><span class="sr" id="${id}_o">불러온 값 ${orig??'-'}</span></div>`;
 }
 function renderControls(){
   const c=S.cur;
@@ -313,7 +337,7 @@ function renderControls(){
   $('#ctlEx').innerHTML=EX.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>c[k])).join('');
   const lm=lmOf(c),shown=BLOCKS.filter(b=>!b.startsWith('가사')||LYR[lm].includes(b));
   $('#ctlW').innerHTML=shown.filter(b=>b.startsWith('소리')).map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.05,()=>c.w[b])).join('')
-   +`<div class="ctl lmc${lm!==lmOf(S.loaded)?' chg':''}" style="margin-top:10px"><label>가사 계산 방식</label><span></span>
+   +`<div class="ctl lmc${lm!==lmOf(S.loaded)?' chg':''}" style="margin-top:10px"><label for="lyrM">가사 계산 방식</label><span></span>
      <select id="lyrM" style="grid-column:1/3"><option value="v1"${lm==='v1'?' selected':''}>기존 (분류표 채점)</option><option value="v2"${lm==='v2'?' selected':''}>새 방식 (키워드 · 상황 흐름 · 밝기)</option></select></div>
      <p class="small mut" style="margin:2px 0 6px">두 방식은 섞지 않습니다. 고른 방식의 가사 막대만 계산에 씁니다.</p>`
    +shown.filter(b=>b.startsWith('가사')).map(b=>ctl('w:'+b,BLK_KO[b]||b,0,wMax(b),0.05,()=>c.w[b])).join('');
@@ -632,9 +656,9 @@ function renderHl(){
   const q=$('#hlQ').value.trim().toLowerCase();
   const pg=paged('hl',hlRows.filter(h=>!q||title(h.song_id).toLowerCase().includes(q)),20);
   $('#hlTable').innerHTML='<tr><th>곡</th><th>종류</th><th>출처</th><th>영상 ID</th><th>시작(초)</th><th>끝(초)</th><th></th><th></th></tr>'+pg.rows.map(h=>
-   `<tr data-h="${h.song_id}"><td>${esc(title(h.song_id))}</td><td><select class="ty"><option value="mv"${h.type==='mv'?' selected':''}>뮤직비디오</option><option value="audio"${h.type==='audio'?' selected':''}>음원</option></select></td>
-    <td><input class="so" value="${esc(h.source)}" style="width:150px"></td><td><input class="vi" value="${esc(h.video)}" style="width:120px"></td>
-    <td><input class="st" type="number" min="0" value="${h.start_s}" style="width:70px"></td><td><input class="en" type="number" min="0" value="${h.end_s??''}" style="width:70px"></td>
+   `<tr data-h="${h.song_id}"><td>${esc(title(h.song_id))}</td><td><select class="ty" aria-label="${esc(title(h.song_id))} 종류"><option value="mv"${h.type==='mv'?' selected':''}>뮤직비디오</option><option value="audio"${h.type==='audio'?' selected':''}>음원</option></select></td>
+    <td><input class="so" aria-label="${esc(title(h.song_id))} 출처" value="${esc(h.source)}" style="width:150px"></td><td><input class="vi" aria-label="${esc(title(h.song_id))} 영상 ID" value="${esc(h.video)}" style="width:120px"></td>
+    <td><input class="st" aria-label="${esc(title(h.song_id))} 시작(초)" type="number" min="0" value="${h.start_s}" style="width:70px"></td><td><input class="en" aria-label="${esc(title(h.song_id))} 끝(초)" type="number" min="0" value="${h.end_s??''}" style="width:70px"></td>
     <td><a href="https://www.youtube.com/watch?v=${encodeURIComponent(h.video)}&t=${h.start_s}s" target="_blank" rel="noopener">열기</a></td><td><button class="b sv">저장</button> <span class="small hm"></span></td></tr>`).join('');
   $('#hlPager').innerHTML=pg.html;
 }
@@ -784,7 +808,7 @@ function drawCand(){
      <td>${h?`<a href="https://www.youtube.com/watch?v=${encodeURIComponent(h.video)}&t=${h.start_s}s" target="_blank" rel="noopener">${esc(h.video)} · ${h.start_s}초</a> `:''}<button class="x hlE">${h?'고치기':'입력'}</button></td>
      <td style="white-space:nowrap"><button class="b p addS"${all?'':' disabled title="소리 · 가사 · 하이라이트가 모두 있어야 합니다"'}>지도에 넣기</button> <button class="x skipS">후보에서 빼기</button></td></tr>
      <tr class="hlRow hidden" data-c="${c.song_id}"><td></td><td colspan="8"><div class="row">
-      <select class="ty"><option value="mv"${h&&h.type==='mv'?' selected':''}>뮤직비디오</option><option value="audio"${!h||h.type==='audio'?' selected':''}>음원</option></select>
+      <select class="ty" aria-label="하이라이트 종류"><option value="mv"${h&&h.type==='mv'?' selected':''}>뮤직비디오</option><option value="audio"${!h||h.type==='audio'?' selected':''}>음원</option></select>
       <input class="so" placeholder="출처 (예: youtube_topic_audio)" value="${esc(h?h.source:'youtube_topic_audio')}" style="width:170px">
       <input class="vi" placeholder="유튜브 주소 또는 영상 ID" value="${esc(h?h.video:'')}" style="width:200px">
       <input class="st" type="number" min="0" placeholder="시작(초)" value="${h?h.start_s:''}" style="width:80px">
