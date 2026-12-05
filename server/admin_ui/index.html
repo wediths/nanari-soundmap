@@ -125,6 +125,12 @@ nav button{white-space:nowrap}
     <div class="row" style="margin-top:6px"><button class="b" id="addPin">가깝게 묶기</button><button class="b" id="addApart">멀리 떼기</button></div>
     <h3>가깝게 묶은 곡</h3><div class="pairs" id="pins"></div>
     <h3>멀리 뗀 곡</h3><div class="pairs" id="apart"></div>
+    <h3>목록 저장 · 불러오기</h3>
+    <p class="hint">위 두 목록을 이름을 붙여 따로 저장해 두고, 다른 설정에서 불러옵니다. 세기 막대 값은 그대로입니다.</p>
+    <select id="psSel" style="width:100%" aria-label="저장한 묶기 · 떼기 목록"></select>
+    <div class="row" style="margin-top:6px"><button class="b" id="psLoad">불러와 바꾸기</button><button class="b" id="psMerge">더하기</button></div>
+    <div class="row" style="margin-top:8px"><input id="psName" placeholder="저장할 목록 이름" style="flex:1;min-width:0"><button class="b" id="psSave">지금 목록 저장</button></div>
+    <div id="psMsg" class="small" role="status"></div>
    </div>
    <div class="card"><h2>공연 · 팬 시리즈 · 묶기 세기</h2><div id="ctlEx"></div></div>
    <datalist id="songList"></datalist>
@@ -306,6 +312,7 @@ function setLyricMethod(m){
 let tuneReady=false,pvTimer=null,pvSeq=0;
 async function initTune(){
   const r=await api('GET','/api/admin/settings');S.settings=r.settings;
+  if(!psLoaded)loadPairSets().catch(x=>psMsg(x.message,true));
   $('#setSel').innerHTML=S.settings.map(s=>`<option value="${s.id}">${s.id}. ${esc(s.name)}</option>`).join('');
   if(!tuneReady){tuneReady=true;
     const liveSet=S.live&&S.live.version.setting?JSON.stringify(sortKeys(S.live.version.setting)):null;
@@ -359,6 +366,36 @@ function addPair(key){const a=songIdFrom($('#pa').value),b=songIdFrom($('#pb').v
   if(S.cur[key].some(p=>(p[0]===a&&p[1]===b)||(p[0]===b&&p[1]===a))){alert('이미 넣은 두 곡입니다.');return}
   S.cur[key].push([a,b]);$('#pa').value=$('#pb').value='';renderControls();preview()}
 $('#addPin').onclick=()=>addPair('pins');$('#addApart').onclick=()=>addPair('apart');
+
+/* ── 묶기 · 떼기 목록 저장 · 불러오기 (2026-12-05) ── */
+let psLoaded=false;
+async function loadPairSets(sel){
+  const r=await api('GET','/api/admin/pair-sets');psLoaded=true;
+  $('#psSel').innerHTML=r.sets.length?r.sets.map(x=>`<option value="${x.id}">${x.id}. ${esc(x.name)} (묶기 ${x.n_pins} · 떼기 ${x.n_apart})</option>`).join('')
+    :'<option value="">저장한 목록이 없습니다</option>';
+  if(sel)$('#psSel').value=sel;
+  $('#psLoad').disabled=$('#psMerge').disabled=!r.sets.length;
+}
+const psMsg=(t,err)=>{$('#psMsg').className='small '+(err?'warn':'mut');$('#psMsg').textContent=t};
+const pairKey=p=>Math.min(...p)+'-'+Math.max(...p);
+async function usePairSet(merge){
+  const id=+$('#psSel').value;if(!id)return;
+  try{const d=await api('GET','/api/admin/pair-sets/'+id),known=new Set(S.songs.filter(s=>s.included).map(s=>s.song_id));
+    const fit=a=>a.filter(p=>p.every(x=>known.has(x))),pins=fit(d.pins),apart=fit(d.apart),skip=d.pins.length+d.apart.length-pins.length-apart.length;
+    if(merge){for(const [k,arr] of [['pins',pins],['apart',apart]]){const have=new Set(S.cur[k].map(pairKey));arr.forEach(p=>{if(!have.has(pairKey(p)))S.cur[k].push(p)})}}
+    else{if((S.cur.pins.length||S.cur.apart.length)&&!confirm(`지금 목록(묶기 ${S.cur.pins.length} · 떼기 ${S.cur.apart.length})을 "${d.name}"으로 바꿉니다.`))return;
+      S.cur.pins=pins;S.cur.apart=apart}
+    renderControls();preview();
+    psMsg(`"${d.name}"을(를) ${merge?'더했습니다':'불러왔습니다'}.${skip?` 지도에 없는 곡이 들어 있는 쌍 ${skip}개는 뺐습니다.`:''} 설정에 남기려면 설정을 저장합니다.`);
+  }catch(x){psMsg(x.message,true)}
+}
+$('#psLoad').onclick=()=>usePairSet(false);$('#psMerge').onclick=()=>usePairSet(true);
+$('#psSave').onclick=async()=>{
+  const name=$('#psName').value.trim();if(!name){psMsg('목록 이름을 넣습니다.',true);$('#psName').focus();return}
+  if(!S.cur.pins.length&&!S.cur.apart.length){psMsg('저장할 쌍이 없습니다.',true);return}
+  try{const r=await api('POST','/api/admin/pair-sets',{name,pins:S.cur.pins,apart:S.cur.apart});$('#psName').value='';
+    await loadPairSets(r.id);psMsg(`${r.id}번 목록으로 저장했습니다(묶기 ${S.cur.pins.length} · 떼기 ${S.cur.apart.length}).`)}
+  catch(x){psMsg(x.message,true)}};
 
 async function preview(){
   const my=++pvSeq;

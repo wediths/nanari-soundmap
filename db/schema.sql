@@ -153,6 +153,17 @@ CREATE TABLE IF NOT EXISTS sm.settings (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- 가깝게 묶기 · 멀리 떼기 목록 (2026-12-05). 설정과 따로 저장해 두고 불러와 씀. 고치지 않고 새 번호로 쌓음.
+CREATE TABLE IF NOT EXISTS sm.pair_sets (
+  id          serial PRIMARY KEY,
+  name        text NOT NULL,
+  pins        jsonb NOT NULL DEFAULT '[]',          -- [[곡 id, 곡 id], ...]
+  apart       jsonb NOT NULL DEFAULT '[]',
+  note        text NOT NULL DEFAULT '',
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
 -- 하이라이트(ID-10). 처음 값 = 고르기 페이지 확정본 186곡. 고친 기록은 highlight_log.
 CREATE TABLE IF NOT EXISTS sm.highlights (
   song_id     integer PRIMARY KEY,
