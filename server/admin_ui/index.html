@@ -78,6 +78,31 @@ tr.click{cursor:pointer}
 .steps{margin:6px 0 10px;padding-left:20px;font-size:13px}
 .steps li{margin:2px 0}
 .two{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;align-items:start}
+/* ── 곡 탭 (2026-12-05): 왼쪽 곡 목록 · 오른쪽 곡 상세. 한 곡에 관한 것(지도 결과 · 하이라이트 · 태그 · 재료 · 이용)을 한 화면에 ── */
+.sw{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px;height:calc(100vh - var(--hh) - 24px);min-height:560px;margin-bottom:12px}
+.sw-l{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sw-head{padding:10px 12px;border-bottom:1px solid var(--line)}
+.sw-list{flex:1;overflow:auto;overscroll-behavior:contain}
+.sg{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:7px 12px;font:inherit;cursor:pointer}
+.sg:hover{background:#f3f2ee}.sg[aria-selected="true"]{background:#eef0ff;box-shadow:inset 3px 0 0 var(--acc)}
+.sg b{font-size:13px;font-weight:600;display:block}.sg .small{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;vertical-align:middle}
+.sw-r{min-height:0;overflow:auto;overscroll-behavior:contain}
+.sd-head{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.sd-head h2{font-size:20px;margin:0 0 2px}
+.sd-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{font-size:12px;padding:2px 8px;border-radius:10px;border:1px solid var(--line);white-space:nowrap}
+.chip.ok{border-color:#b9dcc4;color:var(--ok)}.chip.no{border-color:#f0c4c0;color:var(--warn);background:#fdf3f2}.chip.pend{border-color:#f1d38a;background:var(--chg);color:#7a5a00}
+.sd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.sd-grid>.card{margin:0}.sd-grid .wide{grid-column:1/-1}
+.sd-near{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:2px 12px}
+.sd-near>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sd-num{display:flex;gap:18px}.sd-num div{display:flex;flex-direction:column}.sd-num b{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.sd-form{display:grid;grid-template-columns:90px 1fr;gap:6px 10px;align-items:center}
+.sd-tags{font-size:15px;font-weight:600;margin:2px 0 4px}
+.sd-yt{margin-top:8px;aspect-ratio:16/9;width:100%;border:0;border-radius:8px;background:#000}
+@media (max-width:1100px){.sd-grid{grid-template-columns:1fr}}
+@media (max-width:899px){.sw{grid-template-columns:1fr;height:auto}.sw-l{height:50vh}}
 /* ── 레이아웃 (2026-12-05) ──
    지도 조정: 작업판. 왼쪽 조정 · 가운데 지도 · 오른쪽 결과가 화면 높이에 맞고, 칸마다 따로 스크롤한다.
    막대를 움직이며 지도와 결과를 같이 볼 수 있게(페이지 전체가 내려가 지도가 사라지지 않게). */
@@ -158,7 +183,7 @@ nav button{white-space:nowrap}
 </div>
 <div id="app" class="hidden">
 <header><h1>NANARI SOUND MAP 관리</h1>
-<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 · 태그</button><button data-t="mat">곡 목록</button><button data-t="stats">이용 기록</button></nav>
+<nav id="tabs"><button data-t="tune">지도 조정</button><button data-t="snaps">버전 · 공개</button><button data-t="shows">반영 공연</button><button data-t="fg">팬 시리즈</button><button data-t="hl">하이라이트 · 태그</button><button data-t="mat">곡</button><button data-t="stats">이용 기록</button></nav>
 <span class="who" id="who"></span><button class="b" id="logout">로그아웃</button></header>
 <main>
 
@@ -257,6 +282,18 @@ nav button{white-space:nowrap}
 </section>
 
 <section id="t-mat" class="hidden">
+ <div class="sw">
+  <aside class="sw-l" aria-label="곡 목록">
+   <div class="sw-head">
+    <input id="sgQ" placeholder="곡 이름 · 앨범 · 태그로 찾기" style="width:100%">
+    <div class="row" style="margin-top:6px"><select id="sgF" aria-label="곡 목록 거르기" style="flex:1">
+     <option value="all">지도 곡 전부</option><option value="pend">사이트 반영 대기</option><option value="miss">빠진 데이터가 있는 곡</option><option value="out">지도에서 뺀 곡</option></select>
+     <span class="small mut" id="sgN"></span></div>
+   </div>
+   <div class="sw-list" id="sgList" role="listbox" aria-label="곡"></div>
+  </aside>
+  <div class="sw-r" id="sdBox" aria-live="polite"><p class="mut" style="padding:20px">왼쪽에서 곡을 고릅니다.</p></div>
+ </div>
  <div class="card"><h2>데이터 상태</h2><div id="matSum"></div>
 </div>
  <div class="card"><h2>곡 추가</h2>
@@ -269,8 +306,6 @@ nav button{white-space:nowrap}
   <h3 style="margin:14px 0 6px;font-size:14px">추가 후보</h3>
   <p class="small mut" style="margin:0 0 6px">음악 DB에 있지만 지도 곡 목록에 없는 곡입니다(다른 판 · 반주 버전 · 이미 있는 곡의 원곡은 뺐습니다). 지도에 넣지 않을 곡은 "후보에서 빼기"로 정리합니다.</p>
   <div id="ncMsg" role="status"></div><table id="ncTable" class="small"></table></div>
- <div class="card"><h2>지도 곡</h2><div class="row"><input id="matQ" placeholder="곡 이름 · 앨범으로 찾기" style="min-width:220px"></div>
-  <table id="matTable" class="small" style="margin-top:8px"></table><div id="matPager"></div></div>
 </section>
 
 <section id="t-stats" class="hidden">
@@ -356,8 +391,8 @@ document.addEventListener('keydown',e=>{const el=e.target;if(!(el instanceof Ele
 
 /* ── 탭 ── */
 const loaders={tune:initTune,snaps:loadSnaps,hl:loadHl,fg:loadFg,shows:loadShows,mat:loadMat,stats:loadStats};
-function show(t){if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
-  $$('#tabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});history.replaceState(null,'','#'+t);loaders[t]()}
+function show(t){const sm=String(t).match(/^mat\/(\d+)$/);if(sm){t='mat';SG.sel=+sm[1]}if(!loaders[t])t='tune';$$('main>section').forEach(s=>s.classList.toggle('hidden',s.id!=='t-'+t));
+  $$('#tabs button').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});history.replaceState(null,'','#'+(t==='mat'&&SG.sel?'mat/'+SG.sel:t));loaders[t]()}
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)};
 
 /* ── 지도 조정 ── */
@@ -581,12 +616,12 @@ function detail(id){
   const box=$('#songDetail');$('#songCard').classList.toggle('hidden',!id);if(!id||!S.prev){box.innerHTML='';return}
   const L=liveMap()[id],q=S.prev.songs.find(s=>s.id===id);if(!q){box.innerHTML='';return}
   const before=L?L.near:[],same=new Set(before);
-  box.innerHTML=`<button class="x close" data-close>닫기</button><h2 style="padding-right:40px;margin:0 0 2px">${esc(title(id))}</h2><span class="mut">무드 ${L?L.cluster:'-'} → ${q.cluster} · 섞이는 무드 ${q.mix.with} (${q.mix.ratio})</span>
+  box.innerHTML=`<button class="x close" data-close>닫기</button><h2 style="padding-right:40px;margin:0 0 2px">${esc(title(id))} <button class="x" data-full="${id}" style="font-size:12px">곡 상세 열기</button></h2><span class="mut">무드 ${L?L.cluster:'-'} → ${q.cluster} · 섞이는 무드 ${q.mix.with} (${q.mix.ratio})</span>
    ${q.edge?`<div class="warn" style="margin-top:4px">경계 곡 · ${EW[q.edge_why]||''}. 무드 이름을 정할 때는 빼고 보는 편이 좋습니다.</div>`:''}
    <div class="row" style="align-items:start;margin-top:6px"><div style="flex:1"><div class="mut">지금 비슷한 곡 ${before.length}곡</div>${before.map(n=>`<div class="click" data-song="${n}">${esc(title(n))}</div>`).join('')}</div>
    <div style="flex:1"><div class="mut">바꾼 설정의 비슷한 곡 ${q.near.length}곡 <span class="warn">(빨간색은 새로 들어온 곡)</span></div>${q.near.map(n=>`<div class="click ${same.has(n)?'':'warn'}" data-song="${n}">${esc(title(n))}</div>`).join('')}</div></div>`;
 }
-$('#songDetail').onclick=e=>{if(e.target.closest('[data-close]')){S.sel=null;drawMap();detail(null);return}const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
+$('#songDetail').onclick=e=>{const fu=e.target.closest('[data-full]');if(fu){openSongTab(+fu.dataset.full);return}if(e.target.closest('[data-close]')){S.sel=null;drawMap();detail(null);return}const d=e.target.closest('[data-song]');if(d)pick(+d.dataset.song)};
 
 /* 저장 · 시안 */
 function curData(){const d=JSON.parse(JSON.stringify(S.cur));d.w=Object.fromEntries(Object.entries(d.w));return d}
@@ -778,7 +813,8 @@ function renderTags(){
   $('#tgTable').innerHTML='<tr><th>곡</th><th>긴 버전 (화면)</th><th>짧은 버전 (저장만)</th></tr>'+pg.rows.map(t=>
    `<tr><td>${esc(title(t.song_id))}</td><td title="${esc(t.reason_full||'')}">${tj(t.tags_full)}</td><td class="mut">${tj(t.tags_short)}</td></tr>`).join('');
   $('#tgPager').innerHTML=pg.html}
-PGR.tg=renderTags;$('#tgQ').oninput=()=>{PG.tg=1;renderTags()};
+PGR.tg=renderTags;
+document.addEventListener('click',e=>{const o=e.target.closest('[data-open-tab]');if(o)openSongTab(+o.dataset.openTab)});$('#tgQ').oninput=()=>{PG.tg=1;renderTags()};
 async function loadHlPend(){const p=$('#hlPend');
   try{const r=await api('GET','/api/admin/highlights/pending');
     if(!r.changed.length){p.className='msg';p.textContent='사이트에 보이는 하이라이트와 저장한 값이 모두 같습니다.';return}
@@ -917,15 +953,108 @@ async function loadMat(){
    <span class="mut">데이터</span><span>소리 ${c.song_sound} · 가사 ${c.song_lyrics} · 하이라이트 ${c.highlights} · 공연 구역 ${c.setlist_sections} · 켜 둔 팬 시리즈 ${c.fan_groups}</span>
    <span class="mut">빠진 데이터</span><span>${miss.length?miss.map(([s,v])=>esc(title(+s))+': '+v.map(k=>KO[k]).join(', ')).join('<br>'):'없음'}</span>
    <span class="mut">지도에서 뺀 곡</span><span>${r.excluded.map(x=>`${esc(title(x.song_id))} (${esc(x.note)}) <button class="x unsk" data-s="${x.song_id}" title="다시 추가 후보로">되돌리기</button>`).join(', ')||'없음'}</span></div>`;
-  matRows=S.songs;drawMat();loadCand();
+  SG.miss=r.missing;loadCand();
+  const [hp,tp,tg]=await Promise.all([api('GET','/api/admin/highlights/pending').catch(()=>({changed:[]})),
+    api('GET','/api/admin/tags/pending').catch(()=>({changed:[]})),api('GET','/api/admin/tags').catch(()=>({tags:[]}))]);
+  SG.pend={};hp.changed.forEach(x=>(SG.pend[x.song_id]=SG.pend[x.song_id]||[]).push('하이라이트'));tp.changed.forEach(x=>(SG.pend[x.song_id]=SG.pend[x.song_id]||[]).push('태그'));
+  SG.tags=Object.fromEntries(tg.tags.map(t=>[t.song_id,t.tags_full]));
+  drawSongList();if(SG.sel)openSong(SG.sel,true);
 }
-function drawMat(){
-  const q=$('#matQ').value.trim().toLowerCase();
-  const pg=paged('mat',matRows.filter(s=>!q||((s.title||'')+' '+(s.album||'')).toLowerCase().includes(q)),25);
-  $('#matTable').innerHTML='<tr><th>순서</th><th>곡</th><th>앨범</th><th>연도</th><th>구분</th><th>지도</th></tr>'+pg.rows.map(s=>`<tr><td>${s.seq}</td><td>${esc(s.title||'곡 '+s.song_id)}</td><td>${esc(s.album||'')}</td><td>${s.year||''}</td><td>${s.kind==='solo'?'솔로':'그룹'}</td><td>${s.included?'넣음':'<span class="mut">뺌 · '+esc(s.note)+'</span>'}</td></tr>`).join('');
-  $('#matPager').innerHTML=pg.html;
+
+/* ── 곡 목록 · 곡 상세 (2026-12-05) ── */
+const SG={sel:null,miss:{},pend:{},tags:{}};
+const MISS_KO={sound:'소리',lyrics:'가사',highlight:'하이라이트'};
+const liveSong=id=>S.live?S.live.songs.find(x=>x.id===id):null;
+const liveCl=id=>S.live?S.live.clusters.find(x=>x.id===id):null;
+function drawSongList(){
+  const q=$('#sgQ').value.trim().toLowerCase(),f=$('#sgF').value;
+  const rows=S.songs.filter(s=>{
+    if(f==='out')return !s.included;if(!s.included)return false;
+    if(f==='pend'&&!SG.pend[s.song_id])return false;if(f==='miss'&&!SG.miss[s.song_id])return false;
+    return !q||[s.title,s.album,...(SG.tags[s.song_id]||[])].join(' ').toLowerCase().includes(q)});
+  $('#sgN').textContent=rows.length+'곡';
+  $('#sgList').innerHTML=rows.map(s=>{const L=liveSong(s.song_id),c=L&&liveCl(L.cluster),m=SG.miss[s.song_id],p=SG.pend[s.song_id];
+    return `<button class="sg" role="option" data-sg="${s.song_id}" aria-selected="${SG.sel===s.song_id}"><b>${esc(title(s.song_id))}</b><span class="small mut">
+     ${c?`<span class="dot" style="background:${c.color}"></span>${esc(c.name)}`:''}<span>${esc(s.album||'')}${s.year?' · '+s.year:''}</span>
+     ${m?`<span class="warn">빠짐: ${m.map(k=>MISS_KO[k]||k).join(', ')}</span>`:''}${p?`<span class="chip pend">반영 대기 · ${p.join(', ')}</span>`:''}
+     ${s.included?'':`<span>뺌 · ${esc(s.note)}</span>`}</span></button>`}).join('')||'<p class="mut small" style="padding:12px">해당하는 곡이 없습니다.</p>';
 }
-PGR.mat=drawMat;$('#matQ').oninput=()=>{PG.mat=1;drawMat()};
+$('#sgQ').oninput=drawSongList;$('#sgF').onchange=drawSongList;
+$('#sgList').onclick=e=>{const b=e.target.closest('[data-sg]');if(b)openSong(+b.dataset.sg)};
+$('#sgList').onkeydown=e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;const all=$$('#sgList .sg'),i=all.indexOf(document.activeElement);if(i<0)return;
+  e.preventDefault();const n=all[Math.max(0,Math.min(all.length-1,i+(e.key==='ArrowDown'?1:-1)))];n.focus();n.click()};
+/* 다른 탭에서 곡 상세로: openSongTab(id) */
+function openSongTab(id){SG.sel=id;show('mat')}
+const ago=t=>t?fmt(t):'';
+async function openSong(id,keep){
+  SG.sel=id;history.replaceState(null,'','#mat/'+id);
+  $$('#sgList .sg').forEach(b=>b.setAttribute('aria-selected',+b.dataset.sg===id));
+  const box=$('#sdBox');if(!keep)box.innerHTML='<p class="mut" style="padding:20px">불러오는 중...</p>';
+  let d;try{d=await api('GET',`/api/admin/songs/${id}/detail`)}catch(x){box.innerHTML=`<div class="msg err">${esc(x.message)}</div>`;return}
+  if(SG.sel!==id)return;
+  const s=S.songById[id]||{},L=d.live&&!d.live.missing?d.live:null,cl=k=>L&&L.clusters[k],h=d.highlight,t=d.tags,u=d.usage;
+  const chip=(ok,txt,when)=>`<span class="chip ${ok?'ok':'no'}" title="${ok&&when?esc('올린 때 '+ago(when)):''}">${txt} ${ok?'있음':'없음'}</span>`;
+  const pend=L?[L.pending.highlight&&'하이라이트',L.pending.tags&&'태그'].filter(Boolean):[];
+  const P=S.prev&&S.prev.songs.find(x=>x.id===id);   // 지도 조정 탭에서 바꾼 설정의 미리보기(있으면)
+  const near=(ids,mark)=>`<div class="sd-near">${ids.map(n=>`<div class="click${mark&&!mark.has(n)?' warn':''}" data-open="${n}" title="${esc(title(n))}">${esc(title(n))}</div>`).join('')||'<span class="mut">없음</span>'}</div>`;
+  const pinsOf=k=>S.cur?(S.cur[k]||[]).filter(p=>p.includes(id)).map(p=>p[0]===id?p[1]:p[0]):[];
+  box.innerHTML=`
+  <div class="sd-head">
+   <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0"><h2>${esc(title(id))}</h2>
+    <div class="mut small">${esc(s.album||'')}${s.year?' · '+s.year:''} · ${s.kind==='solo'?'솔로':'그룹'} · 지도 순서 ${d.song.seq}${d.song.included?'':' · <span class="warn">지도에서 뺀 곡 ('+esc(d.song.note)+')</span>'}</div></div>
+    <button class="b" data-tomap="${id}">지도에서 보기</button></div>
+   <div class="sd-chips">${chip(d.have.song_sound,'소리',d.have.song_sound)}${chip(d.have.song_lyrics,'가사 (옛 방식)',d.have.song_lyrics)}${chip(d.have.song_lyrics_v2,'가사 (새 방식)',d.have.song_lyrics_v2)}${chip(d.have.song_tags,'태그',d.have.song_tags)}${chip(d.have.highlights,'하이라이트',d.have.highlights)}
+    ${pend.length?`<span class="chip pend">사이트 반영 대기: ${pend.join(', ')}</span>`:''}</div>
+  </div>
+  <div class="sd-grid">
+   <div class="card wide"><h2>지도 결과 <span class="mut small" style="font-weight:400">${L?`공개 중인 버전 ${L.snapshot_id} · ${esc(L.label||'')}`:'공개 중인 버전에 없는 곡'}</span></h2>
+    ${L?`<div class="kv"><span class="mut">무드</span><span><span class="dot" style="background:${cl(L.cluster).color}"></span> ${L.cluster} · ${esc(cl(L.cluster).name)}${P&&P.cluster!==L.cluster?` <span class="warn">→ 바꾼 설정에서 ${P.cluster}</span>`:''}</span>
+     <span class="mut">섞이는 무드</span><span>${L.mix?`${L.mix.with} · ${esc((cl(L.mix.with)||{}).name||'')} (${Math.round(L.mix.ratio*100)}%)`:'-'}</span>
+     <span class="mut">크기 · 진하기</span><span>${L.size}단계 (반영 공연 ${d.shows.n}회) · 진하기 ${L.energy}단계</span>
+     <span class="mut">이 곡을 비슷한 곡으로 둔 곡</span><span>${L.near_of.length}곡</span></div>
+     <h3>비슷한 곡 ${L.near.length}곡</h3>${near(L.near)}
+     ${P?`<h3>지도 조정 탭에서 바꾼 설정의 비슷한 곡 ${P.near.length}곡 <span class="warn">(빨간색은 새로 들어온 곡)</span></h3>${near(P.near,new Set(L.near))}`:'<p class="hint" style="margin:8px 0 0">지도 조정 탭에서 설정을 바꾸면 여기에 바꾼 설정의 결과도 함께 나옵니다.</p>'}`:''}
+   </div>
+   <div class="card"><h2>하이라이트 구간 ${L&&L.pending.highlight?'<span class="chip pend">사이트 반영 대기</span>':''}</h2>
+    <div class="sd-form" id="sdHl">
+     <label for="sdTy" class="mut small">종류</label><select id="sdTy"><option value="mv"${h&&h.type==='mv'?' selected':''}>뮤직비디오</option><option value="audio"${h&&h.type==='audio'?' selected':''}>음원</option></select>
+     <label for="sdSo" class="mut small">출처</label><input id="sdSo" value="${esc(h?h.source:'')}">
+     <label for="sdVi" class="mut small">영상 ID</label><input id="sdVi" value="${esc(h?h.video:'')}">
+     <label for="sdSt" class="mut small">시작 · 끝(초)</label><div class="row" style="flex-wrap:nowrap"><input id="sdSt" type="number" min="0" value="${h?h.start_s:''}" style="width:90px" aria-label="시작(초)"><span class="mut">~</span><input id="sdEn" type="number" min="0" value="${h&&h.end_s!=null?h.end_s:''}" style="width:90px" aria-label="끝(초)" placeholder="+30초"></div>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="b p" id="sdHlSave">저장</button><button class="b" id="sdHlPlay">여기서 미리 보기</button><span class="small" id="sdHlMsg" role="status"></span></div>
+    <div id="sdYt"></div>
+    ${h?`<p class="hint" style="margin:6px 0 0">${esc(h.updated_by)} · ${ago(h.updated_at)}</p>`:''}
+   </div>
+   <div class="card"><h2>태그 ${L&&L.pending.tags?'<span class="chip pend">사이트 반영 대기</span>':''}</h2>
+    ${t?`<div class="mut small">긴 버전 (곡 정보 화면)</div><div class="sd-tags">${tj(t.tags_full)}</div><p class="small" style="margin:0 0 10px">${esc(t.reason_full)}</p>
+     <div class="mut small">짧은 버전 (저장만)</div><div>${tj(t.tags_short)}</div><p class="small mut" style="margin:2px 0 0">${esc(t.reason_short)}</p>
+     ${L&&L.pending.tags?`<p class="small" style="margin:8px 0 0">사이트에는 지금 <b>${tj(L.tags)||'(없음)'}</b> 로 보입니다.</p>`:''}
+     <p class="hint" style="margin:8px 0 0">${esc(t.model)} · ${ago(t.uploaded_at)}. 고치려면 맥에서 다시 만들어 <code>upload_tags.py --only ${id}</code>로 올립니다.</p>`
+     :`<p class="mut">새 태그가 없습니다. 다음 지도 계산 때 이 곡의 태그는 비어 나갑니다.</p>${L&&L.tags.length?`<p class="small">사이트에는 지금 <b>${tj(L.tags)}</b> 로 보입니다.</p>`:''}`}
+   </div>
+   <div class="card"><h2>계산 재료</h2>
+    <div class="kv"><span class="mut">반영 공연</span><span>${d.shows.n}회 <span class="mut small">(${esc(d.shows.source||'세트리스트 없음')})</span></span>
+     <span class="mut">팬 시리즈</span><span>${d.fan_groups.length?d.fan_groups.map(g=>esc(g.name)+(g.active?'':' <span class="mut">(꺼짐)</span>')).join(', '):'<span class="mut">없음</span>'}</span>
+     <span class="mut">가깝게 묶은 곡</span><span>${S.cur?(pinsOf('pins').map(n=>`<span class="click" data-open="${n}">${esc(title(n))}</span>`).join(', ')||'<span class="mut">없음</span>'):'<span class="mut">지도 조정 탭을 열면 보입니다</span>'}</span>
+     <span class="mut">멀리 뗀 곡</span><span>${S.cur?(pinsOf('apart').map(n=>`<span class="click" data-open="${n}">${esc(title(n))}</span>`).join(', ')||'<span class="mut">없음</span>'):'<span class="mut">지도 조정 탭을 열면 보입니다</span>'}</span></div>
+   </div>
+   <div class="card"><h2>이용 <span class="mut small" style="font-weight:400">최근 ${u.days}일</span></h2>
+    <div class="sd-num"><div><span class="mut small">고르기</span><b>${nf(u.selects)}</b></div><div><span class="mut small">재생</span><b>${nf(u.plays)}</b></div><div><span class="mut small">다른 앱으로 이동</span><b>${nf(u.listen_opens)}</b></div></div>
+    <p class="hint" style="margin:8px 0 0">${u.rank?`고르기 기준 전체 곡 중 ${u.rank}위입니다.`:'아직 고른 기록이 없습니다.'}</p>
+   </div>
+  </div>`;
+  $('#sdHlSave').onclick=async()=>{const m=$('#sdHlMsg'),en=$('#sdEn').value;
+    const body={type:$('#sdTy').value,source:$('#sdSo').value.trim(),video:$('#sdVi').value.trim(),start_s:+$('#sdSt').value,end_s:en===''?null:+en};
+    try{const r=await api('POST','/api/admin/highlights/'+id,body);m.className='small ok';m.textContent=r.unchanged?'바뀐 내용이 없습니다.':'저장했습니다. 사이트에는 반영해야 보입니다.';
+      if(!r.unchanged){const hp=await api('GET','/api/admin/highlights/pending');SG.pend={};hp.changed.forEach(x=>(SG.pend[x.song_id]=SG.pend[x.song_id]||[]).push('하이라이트'));
+        (await api('GET','/api/admin/tags/pending')).changed.forEach(x=>(SG.pend[x.song_id]=SG.pend[x.song_id]||[]).push('태그'));drawSongList();openSong(id,true)}}
+    catch(x){m.className='small warn';m.textContent=x.message}};
+  $('#sdHlPlay').onclick=()=>{const v=$('#sdVi').value.trim(),st=+$('#sdSt').value||0,en=$('#sdEn').value===''?st+30:+$('#sdEn').value;if(!v)return;
+    $('#sdYt').innerHTML=`<iframe class="sd-yt" title="하이라이트 미리 보기" allow="autoplay; encrypted-media" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?start=${st}&end=${en}&autoplay=1&rel=0"></iframe>`};
+}
+$('#sdBox').onclick=e=>{const o=e.target.closest('[data-open]');if(o){openSong(+o.dataset.open);return}
+  const m=e.target.closest('[data-tomap]');if(m){const id=+m.dataset.tomap;show('tune');setTimeout(()=>{if(S.prev)pick(id)},400)}};
 
 /* ── 곡 추가 ── */
 let cand=[];
@@ -1033,7 +1162,7 @@ async function loadStats(){
   plot('chTop',top.length?[['selects','고르기',css('--s1')],['plays','재생',css('--s2')],['listens','앱으로 이동',css('--s3')]].map(([k,n,c])=>({type:'bar',orientation:'h',name:n,y:yl,x:top.map(x=>x[k]),
     marker:{color:c,line:{color:'#fff',width:1}},hovertemplate:`%{y} · ${n} %{x}<extra></extra>`})):[],
     {barmode:'group',bargap:.25,bargroupgap:.08,showlegend:true,legend:{orientation:'h',y:1.06,x:0,font:{color:'#1d1d1f'}},margin:{l:10,r:20,t:24,b:24},yaxis:{automargin:true,fixedrange:true,tickfont:{color:'#1d1d1f'}}});
-  $('#stTop').innerHTML='<tr><th>곡</th><th>고르기</th><th>재생</th><th>앱으로 이동</th></tr>'+(r.top.length?r.top.map(x=>`<tr><td>${esc(title(x.song_id))}</td><td>${x.selects}</td><td>${x.plays}</td><td>${x.listens}</td></tr>`).join(''):'<tr><td colspan="4" class="mut">기록 없음</td></tr>');
+  $('#stTop').innerHTML='<tr><th>곡</th><th>고르기</th><th>재생</th><th>앱으로 이동</th></tr>'+(r.top.length?r.top.map(x=>`<tr><td><span class="click" data-open-tab="${x.song_id}">${esc(title(x.song_id))}</span></td><td>${x.selects}</td><td>${x.plays}</td><td>${x.listens}</td></tr>`).join(''):'<tr><td colspan="4" class="mut">기록 없음</td></tr>');
 }
 $('#stDays').onchange=loadStats;$('#stRe').onclick=loadStats;
 boot();
