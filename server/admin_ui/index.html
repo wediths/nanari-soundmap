@@ -298,7 +298,7 @@ function renderControls(){
   const c=S.cur;
   $('#ctlMain').innerHTML=MAIN.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>dv(c,k))).join('');
   $('#ctlEx').innerHTML=EX.map(([k,l,a,b,s])=>ctl(k,l,a,b,s,()=>c[k])).join('');
-  $('#ctlW').innerHTML=BLOCKS.map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.1,()=>c.w[b])).join('');
+  $('#ctlW').innerHTML=BLOCKS.map(b=>ctl('w:'+b,BLK_KO[b]||b,0,3,0.05,()=>c.w[b])).join('');
   const pr=(arr,key)=>arr.length?arr.map((p,i)=>`<div><span>${esc(title(p[0]))} · ${esc(title(p[1]))}</span><button class="x" data-del="${key}:${i}">빼기</button></div>`).join(''):'<div class="mut">없음</div>';
   $('#pins').innerHTML=pr(c.pins,'pins');$('#apart').innerHTML=pr(c.apart,'apart');
 }
