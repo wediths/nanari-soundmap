@@ -78,6 +78,41 @@ tr.click{cursor:pointer}
 .steps{margin:6px 0 10px;padding-left:20px;font-size:13px}
 .steps li{margin:2px 0}
 .two{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;align-items:start}
+/* ── 레이아웃 (2026-12-05) ──
+   지도 조정: 작업판. 왼쪽 조정 · 가운데 지도 · 오른쪽 결과가 화면 높이에 맞고, 칸마다 따로 스크롤한다.
+   막대를 움직이며 지도와 결과를 같이 볼 수 있게(페이지 전체가 내려가 지도가 사라지지 않게). */
+:root{--hh:52px}
+main{max-width:1600px;margin:0 auto}
+main:has(#t-tune:not(.hidden)){max-width:none}
+.wb{display:grid;grid-template-columns:300px minmax(0,1fr) 340px;grid-template-rows:minmax(0,1fr);gap:12px;height:calc(100vh - var(--hh) - 24px);min-height:560px}
+.wb-l{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.wb-scroll{flex:1;overflow:auto;overscroll-behavior:contain}
+.wb-foot{border-top:1px solid var(--line);padding:10px 14px;background:#fbfaf8}
+.wb-foot #runMsg .msg{margin:8px 0 0;max-height:160px;overflow:auto}
+.grp{padding:10px 14px;border-bottom:1px solid var(--line)}
+.grp h2{font-size:14px;margin:0 0 6px}
+details.grp>summary{cursor:pointer;font-weight:600;font-size:13px;list-style:none;display:flex;align-items:center;gap:6px;min-height:24px}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--mut);border-bottom:1.5px solid var(--mut);transform:rotate(-45deg);transition:transform .15s;flex:none;margin:0 2px}
+details.grp[open]>summary::before{transform:rotate(45deg)}
+details.grp[open]>summary{margin-bottom:6px}
+.wb-c{display:flex;flex-direction:column;min-height:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.wb-maphead h2{font-size:14px;margin:0 0 6px}
+.wb-c .mapbox{flex:1;min-height:0;margin-top:8px}
+.wb-c #map{height:100%;min-height:0}
+.wb-r{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.wb-r>.card{margin:0;flex:none}
+.wb-r .list{max-height:220px}
+@media (max-width:1279px){
+ .wb{grid-template-columns:280px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ .wb-r{grid-column:1/-1;overflow:visible;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));align-items:start}
+ .wb{height:auto}.wb-l,.wb-c{height:calc(100vh - var(--hh) - 24px);min-height:560px}}
+@media (max-width:899px){
+ .wb{grid-template-columns:1fr}.wb-l{height:auto;max-height:none}.wb-scroll{overflow:visible}
+ .wb-c{height:80vh}.wb-foot{position:sticky;bottom:0}}
+/* 버전 · 공개: 목록을 내려도 고른 버전 내용이 옆에 보이게 */
+#t-snaps .two>div:last-child{position:sticky;top:calc(var(--hh) + 12px);max-height:calc(100vh - var(--hh) - 24px);overflow:auto}
+@media (max-width:1100px){#t-snaps .two>div:last-child{position:static;max-height:none}}
 /* 접근성 (2026-12-05): 입력칸 테두리 대비 3:1 이상, 키보드 초점 표시, 작은 버튼 누를 자리 24px, 바뀐 값은 색 말고 글자로도 */
 :root{--field:#8e8c86}
 input,select,textarea{border-color:var(--field)}
@@ -87,7 +122,8 @@ input[type=range]:focus-visible{outline-offset:4px}
 .x{min-height:24px;padding:2px 4px;border-radius:4px}
 .pager .pg{min-height:24px}
 .ctl.chg label::after{content:" · 바뀜";font-size:11px;color:var(--mut)}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ctl{position:relative}
+.sr{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 /* 좁은 창 · 확대(200%)에서 메뉴 글자가 한 자씩 세로로 깨지지 않게: 줄바꿈은 메뉴 단위로 */
 header{flex-wrap:wrap;row-gap:4px}
@@ -110,15 +146,16 @@ nav button{white-space:nowrap}
 <main>
 
 <section id="t-tune" class="hidden">
- <div class="tgrid">
-  <div class="card"><h2>설정</h2>
-   <select id="setSel" style="width:100%" aria-label="불러올 설정"></select>
-   <p class="small mut" id="setInfo"></p>
-   <h3>기본</h3><div id="ctlMain"></div>
-   <h3>항목별 반영 세기</h3><div id="ctlW"></div>
-  </div>
-  <div>
-   <div class="card"><h2>가깝게 묶기 · 멀리 떼기</h2>
+ <div class="wb">
+  <aside class="wb-l" aria-label="설정 조정">
+   <div class="wb-scroll">
+    <div class="grp"><h2>설정</h2>
+     <select id="setSel" style="width:100%" aria-label="불러올 설정"></select>
+     <p class="small mut" id="setInfo" style="margin:4px 0 0"></p></div>
+    <details class="grp" open><summary>기본</summary><div id="ctlMain"></div></details>
+    <details class="grp" open><summary>항목별 반영 세기</summary><div id="ctlW"></div></details>
+    <details class="grp" open><summary>공연 · 팬 시리즈 · 묶기 세기</summary><div id="ctlEx"></div></details>
+    <details class="grp"><summary>가깝게 묶기 · 멀리 떼기 <span class="mut small" id="pairN"></span></summary>
     <p class="hint">특정 두 곡을 지도 계산에서 더 가깝게 또는 더 멀게 봅니다.</p>
     <input id="pa" list="songList" placeholder="첫 번째 곡" style="width:100%;margin-bottom:4px">
     <input id="pb" list="songList" placeholder="두 번째 곡" style="width:100%">
@@ -131,29 +168,32 @@ nav button{white-space:nowrap}
     <div class="row" style="margin-top:6px"><button class="b" id="psLoad">불러와 바꾸기</button><button class="b" id="psMerge">더하기</button></div>
     <div class="row" style="margin-top:8px"><input id="psName" placeholder="저장할 목록 이름" style="flex:1;min-width:0"><button class="b" id="psSave">지금 목록 저장</button></div>
     <div id="psMsg" class="small" role="status"></div>
+    </details>
    </div>
-   <div class="card"><h2>공연 · 팬 시리즈 · 묶기 세기</h2><div id="ctlEx"></div></div>
-   <datalist id="songList"></datalist>
-  </div>
-  <div class="card"><h2>미리보기</h2>
-   <p class="hint">위치는 지금 공개 중인 지도 그대로, 색은 바꾼 설정의 무드입니다. 마름모는 무드가 바뀐 곡입니다. 3D는 끌어서 돌리고, 휠로 확대합니다. <b>경계 곡 보기</b>를 켜면 경계 곡에 회색 네모 테두리가 붙습니다.</p>
-   <div class="row" style="margin-bottom:8px"><span class="seg" id="viewSeg"><button data-v="3d" class="on">3D 공간</button><button data-v="2d">2D 지도</button></span><input id="mapQ" list="songList" placeholder="곡 이름으로 찾기" style="flex:1;min-width:160px"><span class="small mut" id="mapQn"></span><button class="b" id="edgeT" aria-pressed="false">경계 곡 보기</button><button class="b" id="mapClear">선택 해제</button></div>
-   <div class="mapbox"><div id="map"></div></div>
-  </div>
-  <div class="side-r">
-   <div class="card hidden" id="songCard"><div id="songDetail" class="small"></div></div>
-   <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small" aria-live="polite"></div></div>
-   <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p>
-    <div class="row" style="margin-bottom:6px"><button class="b" id="clCopy">무드별 곡 목록 복사</button><span class="small" id="clCopyMsg"></span></div><table id="clTable" class="small"></table></div>
-   <div class="card"><h2>무드가 바뀐 곡</h2><div class="list small" id="changed"></div></div>
-   <div class="card"><h2>설정 저장 · 시안 만들기</h2>
-    <input id="setName" placeholder="설정 이름" style="width:100%;margin-bottom:6px">
-    <input id="setNote" placeholder="메모 (선택)" style="width:100%;margin-bottom:8px">
-    <div class="row"><button class="b" id="saveSet">설정만 저장</button><button class="b p" id="mkDraft">저장하고 시안 만들기</button></div>
+   <div class="wb-foot">
+    <div class="row" style="flex-wrap:nowrap"><input id="setName" placeholder="설정 이름" style="flex:1;min-width:0"></div>
+    <input id="setNote" placeholder="메모 (선택)" style="width:100%;margin:6px 0">
+    <div class="row"><button class="b" id="saveSet">설정만 저장</button><button class="b p" id="mkDraft" style="flex:1">저장하고 시안 만들기</button></div>
     <div id="runMsg" role="status"></div>
    </div>
+  </aside>
+  <div class="wb-c">
+   <div class="wb-maphead">
+    <h2>미리보기</h2>
+    <div class="row"><span class="seg" id="viewSeg"><button data-v="3d" class="on">3D 공간</button><button data-v="2d">2D 지도</button></span><input id="mapQ" list="songList" placeholder="곡 이름으로 찾기" style="flex:1;min-width:160px"><span class="small mut" id="mapQn"></span><button class="b" id="edgeT" aria-pressed="false">경계 곡 보기</button><button class="b" id="mapClear">선택 해제</button></div>
+    <p class="hint" style="margin:6px 0 0">위치는 공개 중인 지도 그대로, 색은 바꾼 설정의 무드입니다. 마름모는 무드가 바뀐 곡, 회색 네모 테두리는 경계 곡입니다. 3D는 끌어서 돌리고 휠로 확대합니다.</p>
+   </div>
+   <div class="mapbox"><div id="map"></div></div>
   </div>
+  <aside class="wb-r" aria-label="미리보기 결과">
+   <div class="card"><h2>공개 중인 지도와 비교</h2><div id="sum" class="small" aria-live="polite"></div></div>
+   <div class="card hidden" id="songCard"><div id="songDetail" class="small"></div></div>
+   <div class="card"><h2>무드가 바뀐 곡</h2><div class="list small" id="changed"></div></div>
+   <div class="card"><h2>무드</h2><p class="hint" style="margin:0 0 6px">무드를 누르면 그 무드의 곡 목록이 나오고 지도에서도 그 곡만 진하게 보입니다.</p>
+    <div class="row" style="margin-bottom:6px"><button class="b" id="clCopy">무드별 곡 목록 복사</button><span class="small" id="clCopyMsg"></span></div><table id="clTable" class="small"></table></div>
+  </aside>
  </div>
+ <datalist id="songList"></datalist>
 </section>
 
 <section id="t-snaps" class="hidden">
@@ -264,6 +304,8 @@ $('#lf').onsubmit=async e=>{e.preventDefault();const f=e.target;
   try{await api('POST','/api/login',{username:f.u.value,password:f.p.value});location.reload()}
   catch(x){$('#lmsg').textContent=x.message;$('#lmsg').classList.remove('hidden')}};
 $('#logout').onclick=async()=>{await api('POST','/api/logout');location.reload()};
+const setHH=()=>{const h=document.querySelector('header');if(h&&h.offsetHeight)document.documentElement.style.setProperty('--hh',h.offsetHeight+'px')};
+addEventListener('resize',setHH);new ResizeObserver(setHH).observe(document.querySelector('header'));
 
 async function loadCommon(){
   const [sg,sn]=await Promise.all([api('GET','/api/admin/songs'),api('GET','/api/snapshots')]);
@@ -351,6 +393,7 @@ function renderControls(){
   $('#lyrM').onchange=e=>setLyricMethod(e.target.value);
   const pr=(arr,key)=>arr.length?arr.map((p,i)=>`<div><span>${esc(title(p[0]))} · ${esc(title(p[1]))}</span><button class="x" data-del="${key}:${i}">빼기</button></div>`).join(''):'<div class="mut">없음</div>';
   $('#pins').innerHTML=pr(c.pins,'pins');$('#apart').innerHTML=pr(c.apart,'apart');
+  $('#pairN').textContent=`묶기 ${c.pins.length} · 떼기 ${c.apart.length}`;
 }
 document.addEventListener('input',e=>{
   const box=e.target.closest('.ctl');if(!box||!box.closest('#t-tune')||!box.dataset.k)return;
