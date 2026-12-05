@@ -522,7 +522,9 @@ function renderPanel(focus) {
   ol.innerHTML = ''
   /* 재생 중에는 목록이 곧 이어 재생 순서: 기준 곡 + 기준 곡의 비슷한 곡. 지금 곡 표시, 들은 곡은 흐리게 */
   const queue = playing && chain && sel >= 0
-  panel.querySelector('.p-sub').textContent = queue ? '이어 재생 순서' : '비슷한 곡'
+  panel.querySelector('.p-sub-t').textContent = queue ? '이어 재생 순서' : '비슷한 곡'
+  loopBtn.hidden = !queue
+  loopBtn.style.setProperty('--lp', moodColor(s.cl))
   const items = queue ? [chain.base].concat(nb) : nb
   let nowBtn = null
   items.forEach((j, n) => {
@@ -826,20 +828,45 @@ let playing = false, t0 = 0
    곡을 직접 고르거나 재생 버튼을 누르면 그 곡이 새 기준 곡 (2026-12-04 요청, 기준 곡 + 비슷한 곡 10곡) */
 const CHAIN_MAX = 11 /* 기준 곡을 포함해 이어 재생하는 최대 곡 수 */
 let chain = null, autoAdv = false, endedFor = -1
-function startChain(i) { return { base: i, list: vis10(i), n: 1, played: new Set([i]) } }
+function startChain(i) { return { base: i, list: vis10(i), n: 1, played: new Set([i]), total: 1 } }
+/* 계속 재생 (2026-12-05): 켜 두면 한 묶음(기준 곡 + 비슷한 곡)이 끝났을 때 마지막 곡을 새 기준 곡으로 삼아,
+   그 곡과 비슷한 곡 중 아직 듣지 않은 곡으로 다음 묶음을 이어 감. 비슷한 곡을 모두 들었으면 지도에서 가장 가까운
+   듣지 않은 곡으로 건너뜀. 이 브라우저에 설정을 기억함 */
+let loopOn = (() => { try { return localStorage.getItem('sm-loop') === '1' } catch (e) { return false } })()
+const loopBtn = $('#p-loop')
+loopBtn.setAttribute('aria-pressed', String(loopOn))
+loopBtn.addEventListener('click', () => {
+  loopOn = !loopOn
+  loopBtn.setAttribute('aria-pressed', String(loopOn))
+  try { localStorage.setItem('sm-loop', loopOn ? '1' : '0') } catch (e) {}
+})
+function hopChain() {
+  const heard = chain.played, ok = (j) => vis(j) && HL[j] && !heard.has(j)
+  let list = SONGS[sel].nb.filter(ok).slice(0, opt.nbN)
+  if (!list.length) {
+    const s = SONGS[sel]
+    let best = -1, bd = Infinity
+    SONGS.forEach((t, j) => { if (!ok(j)) return; const d = (t.x - s.x) ** 2 + (t.y - s.y) ** 2; if (d < bd) { bd = d; best = j } })
+    if (best >= 0) list = [best]
+  }
+  if (!list.length) return false
+  chain = { base: sel, list, n: 1, played: heard, total: chain.total }
+  return true
+}
 function arcBase() { return chain && chain.base >= 0 && sel >= 0 ? chain.base : sel }
 function playNext() {
   if (!playing || sel < 0 || endedFor === sel) return
   endedFor = sel
   if (!chain) chain = startChain(sel)
-  const next = chain.n < CHAIN_MAX ? chain.list.find((j) => vis(j) && HL[j] && !chain.played.has(j)) : undefined
+  let next = chain.n < CHAIN_MAX ? chain.list.find((j) => vis(j) && HL[j] && !chain.played.has(j)) : undefined
+  if (next == null && loopOn && hopChain()) next = chain.list[0]
   if (next == null) {
-    const n = chain.n
+    const n = chain.total
     setPlaying(false)
     if (n > 1 && window.__smNotice) window.__smNotice('비슷한 곡 ' + (n - 1) + '곡까지 이어 재생했습니다.')
     return
   }
-  chain.n++; chain.played.add(next)
+  chain.n++; chain.total++; chain.played.add(next)
   autoAdv = true
   try { choose(next) } finally { autoAdv = false }
 }
@@ -1047,8 +1074,58 @@ async function mountVideo(at, pre = false) {
     host.replaceWith(f)
   }
 }
+/* 패널 내려놓기: 재생이 멈추면 다시 펼침. 내려놓은 상태에서 제목줄을 눌러도 펼침 */
+const foldBtn = $('#p-fold')
+function setFold(on) {
+  document.body.classList.toggle('p-folded', on)
+  foldBtn.setAttribute('aria-expanded', String(!on))
+  const t = on ? '패널 펼치기' : '패널 내려놓기'
+  foldBtn.setAttribute('aria-label', t); foldBtn.title = t
+}
+foldBtn.addEventListener('click', (e) => { e.stopPropagation(); setFold(!document.body.classList.contains('p-folded')) })
+let foldDragAt = 0
+panel.querySelector('.p-head').addEventListener('click', (e) => {
+  if (performance.now() - foldDragAt < 400) return
+  if (document.body.classList.contains('p-folded') && !e.target.closest('button')) setFold(false)
+})
+/* 제스처: 재생 중 세로 휴대폰에서 곡 패널의 제목줄을 아래로 끌면 내려놓고, 위로 끌면 펼침.
+   끄는 동안 패널이 손가락을 살짝 따라오고(저항을 줌), 40px 넘게 끌고 놓으면 바뀜 */
+{
+  const head = panel.querySelector('.p-head')
+  let y0 = 0, x0 = 0, dy = 0, drag = false, on = false
+  head.addEventListener('touchstart', (e) => {
+    on = playing && !isWide() && e.touches.length === 1
+    if (!on) return
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dy = 0; drag = false
+  }, { passive: true })
+  head.addEventListener('touchmove', (e) => {
+    if (!on) return
+    const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0
+    if (!drag && Math.abs(ddy) > 8 && Math.abs(ddy) > Math.abs(ddx)) { drag = true; panel.style.transition = 'none' }
+    if (!drag) return
+    e.preventDefault()
+    dy = ddy
+    const folded = document.body.classList.contains('p-folded')
+    const v = folded ? (dy < 0 ? dy * 0.45 : dy * 0.15) : (dy > 0 ? dy * 0.6 : dy * 0.15)
+    panel.style.translate = '0 ' + Math.round(Math.max(-60, Math.min(120, v))) + 'px'
+  }, { passive: false })
+  const end = () => {
+    if (!on) return
+    on = false
+    if (!drag) return
+    foldDragAt = performance.now()
+    panel.style.transition = ''
+    panel.style.translate = ''
+    const folded = document.body.classList.contains('p-folded')
+    if (!folded && dy > 40) setFold(true)
+    else if (folded && dy < -40) setFold(false)
+  }
+  head.addEventListener('touchend', end)
+  head.addEventListener('touchcancel', end)
+}
 function setPlaying(on) {
   playing = on
+  if (!on) setFold(false)
   if (on) t0 = performance.now()
   document.body.classList.toggle('playing', on)
   playBtn.querySelector('span').textContent = on ? '정지' : '재생'

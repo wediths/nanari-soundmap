@@ -502,9 +502,10 @@ body.playing header .cap{display:none}
   /* 눕힌 화면은 높이가 모자라 재생 중에는 칩을 숨김 */
   :root[data-theme] body.playing #panel .p-sub,:root[data-theme] body.playing #panel .p-list{display:none}
 }
-/* 세로가 낮은 휴대폰(700px 이하): 재생 중에는 지도를 남기려고 칩을 숨김 */
+/* 세로가 낮은 휴대폰(700px 이하): 재생 중에는 지도를 남기려고 칩 · 안내 문구를 숨김. 제목줄(계속 재생 버튼)은 남김 */
 @media (max-width:639px) and (max-height:700px),(max-width:899px) and (min-height:520px) and (max-height:700px){
-  :root[data-theme] body.playing #panel .p-sub,:root[data-theme] body.playing #panel .p-list{display:none}
+  :root[data-theme] body.playing #panel .p-list,:root[data-theme] body.playing #panel .p-note{display:none}
+  :root[data-theme] body.playing #panel .p-sub{margin:10px 16px 10px}
 }
 /* 세로 휴대폰: 패널은 내용만큼만, 지도 높이를 최대한 남김 */
 @media (max-width:639px),(max-width:899px) and (min-height:520px){
@@ -678,6 +679,40 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
 .p-note{margin:0;padding:10px 20px 14px;border-top:1px solid rgba(var(--fg),.08);font-size:11px;line-height:16px;color:var(--sub);opacity:.8;word-break:keep-all;flex:none}
 :root[data-theme="light"] .p-note{border-top-color:var(--line);color:var(--alt)}
 @media (min-width:640px) and (max-height:519px){:root[data-theme] body.playing #panel .p-note{display:none}}
+/* 계속 재생 (2026-12-05): 이어 재생 순서 제목 오른쪽. 무한 기호 + 글자, 테두리 없음.
+   켜면 지금 곡 무리 색으로 글자가 물들고, 빛이 기호를 따라 흐름 */
+.p-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
+.p-loop{--lp:#fff;display:inline-flex;align-items:center;gap:7px;margin:-5px -8px -5px 0;padding:5px 8px;border:0;background:none;color:var(--sub);font:inherit;font-size:12px;font-weight:600;letter-spacing:0;line-height:16px;cursor:pointer;border-radius:8px;transition:color .25s}
+.p-loop[hidden]{display:none}
+.p-loop:hover{color:var(--ink)}
+.p-loop[aria-pressed="true"]{color:var(--lp)}
+.p-loop .lp-b{stroke:currentColor;opacity:.55;transition:opacity .25s}
+.p-loop .lp-f{stroke:var(--lp);stroke-dasharray:22 78;opacity:0;transition:opacity .3s}
+.p-loop[aria-pressed="true"] .lp-f{opacity:1;animation:lp-flow 2.4s linear infinite}
+.p-loop[aria-pressed="true"] .lp-b{opacity:.3}
+@keyframes lp-flow{to{stroke-dashoffset:-100}}
+@media (prefers-reduced-motion:reduce){.p-loop .lp-f{animation:none!important;stroke-dasharray:none}}
+:root[data-theme="light"] .p-loop{color:var(--alt)}
+:root[data-theme="light"] .p-loop:hover{color:var(--strong)}
+:root[data-theme="light"] .p-loop[aria-pressed="true"]{color:var(--lp)}
+/* 패널 내려놓기 (2026-12-05): 세로 휴대폰에서 재생 중일 때만. 제목줄 · 영상만 남기고 화면 맨 아래로 */
+#p-fold{display:none}
+@media (max-width:639px),(max-width:899px) and (min-height:520px){
+  :root[data-theme] body.playing #panel #p-fold{display:grid;place-items:center;position:absolute;top:11px;right:52px;width:36px;height:40px;border:0;border-radius:8px;background:none;box-shadow:none;color:var(--sub)}
+  :root[data-theme] body.playing #panel #p-fold:hover{color:var(--ink)}
+  :root[data-theme="light"] body.playing #panel #p-fold{color:var(--alt)}
+  :root[data-theme] body.playing #panel .p-acts{right:94px}
+  :root[data-theme] body.playing #panel .p-title{margin-right:186px}
+  :root[data-theme] body.playing #panel .p-meta{margin-right:186px}
+  :root[data-theme] #panel{transition:bottom .35s cubic-bezier(.2,.8,.2,1),translate .3s cubic-bezier(.2,.8,.2,1)}
+  :root[data-theme] body.playing #panel .p-head{touch-action:none}
+  :root[data-theme] #p-fold svg{transition:transform .3s}
+  :root[data-theme] body.p-folded #p-fold svg{transform:rotate(180deg)}
+  :root[data-theme] body.playing.p-folded #panel{bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+  :root[data-theme] body.playing.p-folded #panel .p-sub,:root[data-theme] body.playing.p-folded #panel .p-list,:root[data-theme] body.playing.p-folded #panel .p-note{display:none}
+  :root[data-theme] body.playing.p-folded .find{opacity:0;pointer-events:none;visibility:hidden}
+  :root[data-theme] body.playing.p-folded #panel .p-head{cursor:pointer}
+}
 </style>
 </head>
 <body>
@@ -736,6 +771,7 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
     <button class="ib" id="listen" aria-label="다른 앱에서 듣기" title="다른 앱에서 듣기" aria-expanded="false" aria-controls="listen-pop"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5V10a6.5 6.5 0 0 1 13 0v2.5"/><rect x="3" y="11.5" width="3.4" height="5.5" rx="1.3"/><rect x="13.6" y="11.5" width="3.4" height="5.5" rx="1.3"/></svg></button>
     <button id="play" aria-pressed="false"><svg class="i-play" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4.9v10.2c0 .5.5.8 1 .5l7.9-5.1c.4-.3.4-.8 0-1.1L8 4.4c-.5-.3-1 0-1 .5z" fill="currentColor"/></svg><svg class="i-pause" width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><rect x="5.5" y="4.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="11.5" y="4.5" width="3" height="11" rx="1" fill="currentColor"/></svg><span>재생</span></button>
     </div>
+    <button class="ib" id="p-fold" aria-label="패널 내려놓기" title="패널 내려놓기" aria-expanded="true"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg></button>
     <button class="ib" id="p-close" aria-label="닫고 처음 화면으로"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
   </div>
   <div class="vid in-panel" hidden>
@@ -743,7 +779,7 @@ header .wm,header .sub,header .cap{text-shadow:0 0 2px rgba(11,12,17,.8),0 0 8px
     <div class="v-bar"><span class="v-track"><span class="v-fill"></span></span><span class="v-time">하이라이트 0:00</span></div>
     <button class="v-x" aria-label="영상 닫기"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
   </div>
-  <h3 class="p-sub">비슷한 곡</h3>
+  <h3 class="p-sub"><span class="p-sub-t">비슷한 곡</span><button type="button" class="p-loop" id="p-loop" aria-pressed="false" aria-label="계속 재생" title="계속 재생" hidden><svg class="lp-i" width="22" height="11" viewBox="0 0 24 12" fill="none" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path class="lp-b" d="M6 2.5a3.5 3.5 0 1 0 0 7c4.2 0 7.8-7 12-7a3.5 3.5 0 1 1 0 7c-4.2 0-7.8-7-12-7z"/><path class="lp-f" d="M6 2.5a3.5 3.5 0 1 0 0 7c4.2 0 7.8-7 12-7a3.5 3.5 0 1 1 0 7c-4.2 0-7.8-7-12-7z" pathLength="100"/></svg><span class="lp-t">계속 재생</span></button></h3>
   <ol class="p-list"></ol>
   <p class="p-note">비슷한 곡과 지도 모양은 업데이트에 따라 달라질 수 있습니다.</p>
 </section>
