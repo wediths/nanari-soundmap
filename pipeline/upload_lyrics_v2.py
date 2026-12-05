@@ -13,7 +13,7 @@
   "음악 큐레이션 프리뷰/.venv/bin/python" pipeline/upload_lyrics_v2.py            # 운영 서버, 지도 곡 전부
   ... upload_lyrics_v2.py --server http://127.0.0.1:8791 --token-file 경로         # 로컬 시험 서버
   ... upload_lyrics_v2.py --only 165 167                                            # 몇 곡만
-연결 키: 관리자 '곡 목록' 탭의 '맥 연결 키 만들기' → ~/.nanari-soundmap-token (add_song.py 와 같음)
+연결 키: 관리자 '곡' 탭의 '맥 연결 키 만들기' → ~/.nanari-soundmap-token (add_song.py 와 같음)
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def main():
     a = ap.parse_args()
     tf = Path(a.token_file)
     if not tf.exists():
-        sys.exit(f"연결 키가 없습니다. 관리자 '곡 목록' 탭의 '맥 연결 키 만들기'로 받아 {tf} 에 저장합니다.")
+        sys.exit(f"연결 키가 없습니다. 관리자 '곡' 탭의 '맥 연결 키 만들기'로 받아 {tf} 에 저장합니다.")
     api = Api(a.server, tf.read_text().strip())
     st = api("GET", "/api/admin/lyrics-v2/status")
     # 기본: 지도 곡 전부(이미 있는 곡도 다시 올려 최신으로 맞춤)

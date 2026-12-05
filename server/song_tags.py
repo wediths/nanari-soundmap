@@ -8,6 +8,8 @@
   POST /api/admin/songs/{id}/tags      한 곡 올리기(있으면 바꿈)
   GET  /api/admin/tags/pending         공개 중인 판과 태그가 다른 곡
   POST /api/admin/publish-tags         공개 중인 판에 태그만 바꿔 넣은 새 판을 만들고 바로 공개(세션만)
+  GET  /api/admin/pending              반영 대기: 하이라이트 · 태그가 공개 중인 판과 다른 곡
+  POST /api/admin/publish-pending      반영 대기를 한 판으로 같이 반영하고 바로 공개(세션만)
 """
 from __future__ import annotations
 
@@ -111,3 +113,51 @@ def tags_apply(a: Actor = Depends(need_session)):
                   (n["id"], note, a.label))
     print(f"[tags] 버전 {sid} → {n['id']} 태그 {len(changed)}곡 반영 · {a.label}", flush=True)
     return {"ok": True, "from": sid, "live_id": n["id"], "changed": len(changed)}
+
+
+# ── 반영 대기 한 번에 (2026-12-05) ───────────────────
+# 관리자 '공개' 탭: 저장했지만 사이트에 아직 안 나간 하이라이트 · 태그를 한 판으로 같이 반영한다.
+
+@router.get("/pending")
+def pending(a: Actor = Depends(need_actor)):
+    from server.admin import _hl_diff
+    with tx() as c:
+        sid, d, hl, hch = _hl_diff(c)
+        _, _, tg, tch = _diff(c)
+    cur = {s["id"]: s for s in d["songs"]}
+    return {"live_id": sid,
+            "highlights": [{"song_id": s["id"], "title": s["title"], "before": cur[s["id"]].get("highlight"), "after": hl[s["id"]]} for s in hch],
+            "tags": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]]} for s in tch]}
+
+
+@router.post("/publish-pending")
+def pending_apply(a: Actor = Depends(need_session)):
+    from server.admin import _hl_diff
+    from server.snapshot import check as check_snapshot
+    with tx() as c:
+        c.execute("LOCK TABLE sm.publish_log IN SHARE ROW EXCLUSIVE MODE")
+        sid, d, hl, hch = _hl_diff(c)
+        tg = song_tags(c)
+        tch = [s for s in d["songs"] if s["id"] in tg and s.get("tags") != tg[s["id"]]]
+        if not hch and not tch:
+            return {"ok": True, "unchanged": True, "live_id": sid}
+        for s in hch:
+            s["highlight"] = hl[s["id"]]
+        for s in tch:
+            s["tags"] = tg[s["id"]]
+        parts = [f"하이라이트 {len(hch)}곡"] * bool(hch) + [f"태그 {len(tch)}곡"] * bool(tch)
+        d["version"]["source"] = f"{d['version'].get('source', '')} · 버전 {sid}에 {' · '.join(parts)} 반영"
+        if tch:
+            d["version"]["tags_source"] = "sm.song_tags(긴 버전)"
+        errs = check_snapshot(d)
+        if errs:
+            raise HTTPException(422, {"message": "공개본 형식이 맞지 않습니다.", "errors": errs})
+        canon = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        note = f"버전 {sid}에 {' · '.join(parts)}만 반영"
+        n = c.execute("""INSERT INTO sm.snapshots (label, note, schema, data, sha256, song_count, created_by)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                      (d["version"]["label"], note, d["schema"], Jsonb(d), sha256(canon), len(d["songs"]), a.label)).fetchone()
+        c.execute("INSERT INTO sm.publish_log (snapshot_id, action, note, by_user) VALUES (%s, 'publish', %s, %s)",
+                  (n["id"], note, a.label))
+    print(f"[pending] 버전 {sid} → {n['id']} {' · '.join(parts)} 반영 · {a.label}", flush=True)
+    return {"ok": True, "from": sid, "live_id": n["id"], "highlights": len(hch), "tags": len(tch)}

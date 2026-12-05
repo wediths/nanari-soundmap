@@ -60,7 +60,7 @@ class Api:
             except Exception:  # noqa: BLE001
                 msg = e.reason
             if e.code == 401:
-                msg = "연결 키가 없거나 만료됐습니다. 관리자 '곡 목록' 탭에서 맥 연결 키를 새로 만들어 저장합니다."
+                msg = "연결 키가 없거나 만료됐습니다. 관리자 '곡' 탭에서 맥 연결 키를 새로 만들어 저장합니다."
             sys.exit(f"서버 오류 ({e.code}): {msg}")
         except urllib.error.URLError as e:
             sys.exit(f"서버에 연결하지 못했습니다: {e.reason}")
@@ -69,7 +69,7 @@ class Api:
 def read_token() -> str:
     t = os.environ.get("SOUNDMAP_TOKEN") or (TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else "")
     if not t:
-        sys.exit(f"연결 키가 없습니다. 관리자 '곡 목록' 탭의 '맥 연결 키 만들기'로 받아 {TOKEN_FILE} 에 저장합니다.")
+        sys.exit(f"연결 키가 없습니다. 관리자 '곡' 탭의 '맥 연결 키 만들기'로 받아 {TOKEN_FILE} 에 저장합니다.")
     return t
 
 
@@ -238,7 +238,7 @@ def main():
     cands = {c["song_id"]: c for c in api("GET", "/api/admin/candidates")["candidates"]}
     c = cands.get(a.song_id)
     if not c:
-        sys.exit(f"{a.song_id}번은 추가 후보가 아닙니다(이미 지도에 있거나, 다른 판 · 반주 · 뺀 곡). 관리자 '곡 목록' 탭에서 번호를 확인합니다.")
+        sys.exit(f"{a.song_id}번은 추가 후보가 아닙니다(이미 지도에 있거나, 다른 판 · 반주 · 뺀 곡). 관리자 '곡' 탭에서 번호를 확인합니다.")
     print(f"{a.song_id}번  {c['title']}  ({c['album']}, {c['release_date']}, {'그룹' if c['kind'] == 'group' else '솔로'})")
     need_sound, need_lyr = a.redo or not c["sound"], a.redo or not c["lyrics"]
     if not need_sound and not need_lyr:
@@ -270,7 +270,7 @@ def main():
 
     c = {x["song_id"]: x for x in api("GET", "/api/admin/candidates")["candidates"]}[a.song_id]
     left = [n for k, n in (("sound", "소리 벡터"), ("lyrics", "가사 채점"), ("highlight", "하이라이트")) if not c[k]]
-    print("남은 것: " + (", ".join(left) + " → 관리자 '곡 목록' 탭에서 입력" if left else "없음 → 관리자 '곡 목록' 탭에서 '지도에 넣기'"))
+    print("남은 것: " + (", ".join(left) + " → 관리자 '곡' 탭에서 입력" if left else "없음 → 관리자 '곡' 탭에서 '지도에 넣기'"))
 
 
 if __name__ == "__main__":

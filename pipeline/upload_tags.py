@@ -5,14 +5,14 @@
   out_tags_short/{id}.json  짧은 버전(저장만)
   (out_tags/ · out_tags_v1/ 은 12곡 시험분이라 쓰지 않음)
 
-올린 뒤 사이트에 보이게 하려면: 관리자 '하이라이트 · 태그' 탭의 '태그를 사이트에 반영'(지도 계산 없이 태그만 바꿈)
+올린 뒤 사이트에 보이게 하려면: 관리자 '공개' 탭의 '사이트 반영 대기'(지도 계산 없이 태그만 바꿈)
 또는 다음 지도 계산 때 같이 들어간다.
 
 실행(맥, 표준 라이브러리만 씀):
   python3 pipeline/upload_tags.py                                                  # 운영 서버, 지도 곡 전부
   python3 pipeline/upload_tags.py --server http://127.0.0.1:8791 --token-file 경로  # 로컬 시험 서버
   python3 pipeline/upload_tags.py --only 165 167                                    # 몇 곡만
-연결 키: 관리자 '곡 목록' 탭의 '맥 연결 키 만들기' → ~/.nanari-soundmap-token (add_song.py 와 같음)
+연결 키: 관리자 '곡' 탭의 '맥 연결 키 만들기' → ~/.nanari-soundmap-token (add_song.py 와 같음)
 """
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def main():
     a = ap.parse_args()
     tf = Path(a.token_file)
     if not tf.exists():
-        sys.exit(f"연결 키가 없습니다. 관리자 '곡 목록' 탭의 '맥 연결 키 만들기'로 받아 {tf} 에 저장합니다.")
+        sys.exit(f"연결 키가 없습니다. 관리자 '곡' 탭의 '맥 연결 키 만들기'로 받아 {tf} 에 저장합니다.")
     api = Api(a.server, tf.read_text().strip())
     st = api("GET", "/api/admin/tags")
     ids = a.only or st["ids"]
@@ -62,7 +62,7 @@ def main():
     st = api("GET", "/api/admin/tags")
     print(f"올렸습니다 {ok}곡{f', 건너뛴 곡 {skip}' if skip else ''}. 지도 곡 {st['songs']}곡 중 태그 있는 곡 {st['ready']}곡"
           + (f", 없는 곡 {st['missing']}" if st["missing"] else " (모두 있음)"))
-    print("사이트에 보이게 하려면 관리자 '하이라이트 · 태그' 탭에서 '태그를 사이트에 반영'을 누릅니다.")
+    print("사이트에 보이게 하려면 관리자 '공개' 탭의 '사이트 반영 대기'에서 '사이트에 반영'을 누릅니다.")
 
 
 if __name__ == "__main__":
