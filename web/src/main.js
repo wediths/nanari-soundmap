@@ -523,6 +523,7 @@ function setLyr(k) {
     lyrBox.style.setProperty('--tg', moodColor(s.cl))
     lyrBox.querySelector('.p-lyr-t').textContent = s.tags[k]
     lyrBox.querySelector('.p-lyr-b').textContent = s.desc
+    $('#p-lyr-x span').textContent = playing && chain ? '재생 순서' : '비슷한 곡'  // 돌아갈 목록 이름(재생 중에는 이어 재생 순서)
   }
 }
 function pickTag(e) {
