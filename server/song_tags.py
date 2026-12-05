@@ -57,8 +57,7 @@ def put_tags(sid: int, body: TagsIn, a: Actor = Depends(need_actor)):
             raise HTTPException(422, f"{name}: 태그는 1~{MAX_TAG}글자, 서로 달라야 합니다 {ts.tags}")
         ts.tags = t
     with tx() as c:
-        if not c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (sid,)).fetchone():
-            raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
+        _allowed(c, sid)
         c.execute("""INSERT INTO sm.song_tags (song_id, tags_full, reason_full, tags_short, reason_short, model, uploaded_by)
                      VALUES (%s, %s, %s, %s, %s, %s, %s)
                      ON CONFLICT (song_id) DO UPDATE SET tags_full = EXCLUDED.tags_full, reason_full = EXCLUDED.reason_full,
@@ -66,6 +65,14 @@ def put_tags(sid: int, body: TagsIn, a: Actor = Depends(need_actor)):
                        uploaded_by = EXCLUDED.uploaded_by, uploaded_at = now()""",
                   (sid, Jsonb(body.full.tags), body.full.reason, Jsonb(body.short.tags), body.short.reason, body.model, a.label))
     return {"ok": True}
+
+
+def _allowed(c, sid: int):
+    """지도 곡 목록에 있는 곡, 또는 아직 넣기 전인 추가 후보(add_song.py 가 소리 · 가사와 함께 올림)"""
+    if c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (sid,)).fetchone():
+        return
+    from server.newsongs import _candidate   # 후보가 아니면 404 · 409
+    _candidate(sid)
 
 
 class DescIn(BaseModel):
@@ -88,8 +95,7 @@ def put_desc(sid: int, body: DescIn, a: Actor = Depends(need_actor)):
     if not t:
         raise HTTPException(422, "해설이 비었습니다.")
     with tx() as c:
-        if not c.execute("SELECT 1 FROM sm.map_songs WHERE song_id = %s", (sid,)).fetchone():
-            raise HTTPException(404, "지도 곡 목록에 없는 곡입니다.")
+        _allowed(c, sid)
         c.execute("""INSERT INTO sm.song_descs (song_id, lyric_desc, model, uploaded_by) VALUES (%s, %s, %s, %s)
                      ON CONFLICT (song_id) DO UPDATE SET lyric_desc = EXCLUDED.lyric_desc, model = EXCLUDED.model,
                        uploaded_by = EXCLUDED.uploaded_by, uploaded_at = now()""", (sid, t, body.model, a.label))

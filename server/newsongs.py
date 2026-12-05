@@ -12,6 +12,7 @@
   GET  /api/admin/songs/{id}/lyrics-text  채점할 가사 줄(맥 명령이 읽음)
   POST /api/admin/songs/{id}/sound        소리 벡터 올리기(맥 명령)
   POST /api/admin/songs/{id}/lyrics       가사 채점 올리기(맥 명령)
+  (태그 · 가사 해설도 맥 명령이 함께 만들어 song_tags 의 POST 로 올림. 지도에 넣는 조건은 아님)
   POST /api/admin/songs/{id}/add          지도 곡 목록에 넣기
   POST /api/admin/songs/{id}/skip         후보에서 빼기
   POST /api/admin/songs/{id}/unskip       뺀 곡을 다시 후보로(지도에 넣은 적 없는 곡만)
@@ -99,11 +100,14 @@ def candidates(a: Actor = Depends(need_actor)):
         rows = _candidates(sc, known)
     with tx() as c:
         ready = _ready(c, [r["song_id"] for r in rows])
+        ids = [r["song_id"] for r in rows]
+        tg = {r["song_id"] for r in c.execute("SELECT song_id FROM sm.song_tags WHERE song_id = ANY(%s)", (ids,))}
+        ds = {r["song_id"] for r in c.execute("SELECT song_id FROM sm.song_descs WHERE song_id = ANY(%s)", (ids,))}
         hl = {h["song_id"]: h for h in c.execute(
             "SELECT song_id, type, source, video, start_s, end_s FROM sm.highlights WHERE song_id = ANY(%s)",
             ([r["song_id"] for r in rows],))}
     for r in rows:
-        r.update(ready[r["song_id"]], hl=hl.get(r["song_id"]))
+        r.update(ready[r["song_id"]], hl=hl.get(r["song_id"]), tags=r["song_id"] in tg, desc=r["song_id"] in ds)
     return {"candidates": rows}
 
 

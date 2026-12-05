@@ -14,11 +14,13 @@
   2. 음악 보관함에서 음원을 찾아 보여 주고 확인을 받음
   3. 소리 분석(CLAP · librosa · Essentia · EffNet, 기존 poc/analyze.py 와 같은 방법). 음원은 읽기만 하고 밖으로 보내지 않음
   4. 가사 채점(비용이 들므로 실행 전에 확인). 가사는 서버(음악 DB)에서 받아 채점 모델에 보냄
-  5. 결과 숫자만 서버에 올림. 하이라이트 입력과 "지도에 넣기"는 관리자 화면에서
+  5. 태그(긴 · 짧은 버전)와 가사 해설 만들기(비용 확인). 분석가 PoC 의 poc_keyword/display_new.py 를 그대로 부름
+     (186곡과 같은 모델 · 지시문). 실패해도 소리 벡터 · 가사 채점은 그대로 두고, 다시 실행하면 실패한 단계부터 이어짐
+  6. 결과만 서버에 올림. 하이라이트 입력과 "지도에 넣기"는 관리자 화면에서
 옵션
   --server URL   기본 https://soundmap-api.nanari.today (맥 로컬 시험: http://127.0.0.1:8791)
-  --yes          확인 질문을 모두 "예"로(가사 채점 비용 확인 포함)
-  --redo         이미 올라간 재료도 다시 만들어 올림
+  --yes          확인 질문을 모두 "예"로(가사 채점 · 태그 · 해설 비용 확인 포함)
+  --redo         이미 올라간 재료도 다시 만들어 올림(태그 · 해설은 맥의 결과 파일도 지우고 새로 만듦)
 """
 from __future__ import annotations
 
@@ -223,6 +225,51 @@ def score_lyrics(sid: int, song: dict, redo: bool, auto: bool) -> dict:
     return {"parsed": r["parsed"], "lines": song["lines"], "taxonomy": "v2", "model": r.get("model_used") or ""}
 
 
+# ── 태그 · 가사 해설 (분석가 PoC display_new.py: 186곡과 같은 모델 · 지시문) ──
+
+def make_display(sid: int, song: dict, need: dict, redo: bool, auto: bool, api) -> list[str]:
+    """만들어 올리고, 못 한 것의 이름을 돌려준다(빈 목록이면 다 됨). 소리 · 가사 채점과 따로 움직임"""
+    sys.path.insert(0, str(CUR / "poc_keyword"))
+    import display_new as D
+    from upload_tags import read, read_desc
+    names = {"tags": "태그", "desc": "가사 해설"}
+    ready = all(D._paths(sid)[k].exists() for k in D._paths(sid)) and not redo
+    if ready:
+        print("태그 · 해설: 맥에 저장해 둔 결과를 씁니다(poc_keyword).")
+    else:
+        if not os.environ.get("OPENROUTER_API_KEY"):
+            print("태그 · 해설: 키(OPENROUTER_API_KEY)가 환경 변수에 없어 건너뜁니다.")
+            return [names[k] for k in need if need[k]]
+        if not D.BUDGET.ok():
+            print(f"태그 · 해설: 비용 한도(${D.BUDGET.cap})에 닿아 건너뜁니다. 지금까지 ${D.BUDGET.spent:.2f}.")
+            return [names[k] for k in need if need[k]]
+        if not ask(f"태그(긴 · 짧은 버전)와 가사 해설 만들기에 약 ${D.EST_COST:.2f} 듭니다({D.MODEL}, 지금까지 ${D.BUDGET.spent:.2f} 사용). 진행합니까?", auto):
+            print("태그 · 해설은 건너뜁니다(소리 벡터 · 가사 채점은 그대로).")
+            return [names[k] for k in need if need[k]]
+        print("태그 · 해설 만드는 중(키워드 → 상황 → 태그 긴 · 짧은 → 해설, 2~4분)...", flush=True)
+        r = D.run(sid, {"title": song["title"], "album": song["album"], "year": song["year"], "lines": song["lines"]},
+                  redo=redo, log=print)
+        print(f"  비용 ${r['cost']:.3f}")
+        if r["failed"]:
+            print("  실패한 단계: " + ", ".join(r["failed"]) + ". 다시 실행하면 그 단계부터 이어집니다.")
+    left = []
+    for k in ("tags", "desc"):
+        if not need[k]:
+            continue
+        try:
+            if k == "tags":
+                full, model = read("full", sid)
+                short, _ = read("short", sid)
+                body, path = {"full": full, "short": short, "model": model}, "tags"
+            else:
+                body, path = read_desc(sid), "lyric-desc"
+        except (OSError, KeyError, ValueError):
+            left.append(names[k]); continue
+        api("POST", f"/api/admin/songs/{sid}/{path}", body)
+        print("가사 해설을 올렸습니다." if k == "desc" else "태그를 올렸습니다.")
+    return left
+
+
 # ── 실행 ─────────────────────────────────────────────
 
 def main():
@@ -241,17 +288,19 @@ def main():
         sys.exit(f"{a.song_id}번은 추가 후보가 아닙니다(이미 지도에 있거나, 다른 판 · 반주 · 뺀 곡). 관리자 '곡' 탭에서 번호를 확인합니다.")
     print(f"{a.song_id}번  {c['title']}  ({c['album']}, {c['release_date']}, {'그룹' if c['kind'] == 'group' else '솔로'})")
     need_sound, need_lyr = a.redo or not c["sound"], a.redo or not c["lyrics"]
-    if not need_sound and not need_lyr:
-        print("소리 벡터와 가사 채점이 이미 올라가 있습니다. 관리자 화면에서 하이라이트를 넣고 '지도에 넣기'를 누릅니다(다시 만들려면 --redo).")
+    # 예전 서버(태그 · 해설 유무를 안 주는)면 c.get 이 None → 만들어 올림
+    need_disp = {"tags": a.redo or not c.get("tags"), "desc": a.redo or not c.get("desc")}
+    if not need_sound and not need_lyr and not any(need_disp.values()):
+        print("소리 벡터 · 가사 채점 · 태그 · 해설이 모두 올라가 있습니다. 관리자 화면에서 하이라이트를 넣고 '지도에 넣기'를 누릅니다(다시 만들려면 --redo).")
         return
 
     lyr = None
-    if need_lyr:
+    if need_lyr or any(need_disp.values()):
         t = api("GET", f"/api/admin/songs/{a.song_id}/lyrics-text")
         if len(t["lines"]) < 3:
             sys.exit("가사가 3줄보다 짧아 채점하지 않습니다(연주곡이면 지도에 넣지 않는 쪽을 권합니다).")
         if sum(bool(re.search(r"[ぁ-ゟ゠-ヿ]", x)) for x in t["lines"]) > len(t["lines"]) / 3:
-            sys.exit("일본어 가사입니다. 기존 일본어 곡은 번역한 뒤 채점했으므로(stage6_translate21) 이 명령으로는 채점하지 않습니다.")
+            sys.exit("일본어 가사입니다. 기존 일본어 곡은 번역한 뒤 채점했으므로(stage6_translate21) 이 명령으로는 채점 · 태그 · 해설을 만들지 않습니다.")
         lyr = {"song_id": a.song_id, "title": t["title"], "album": t["album"], "year": t["year"], "lines": t["lines"]}
 
     if need_sound:
@@ -268,9 +317,16 @@ def main():
         api("POST", f"/api/admin/songs/{a.song_id}/lyrics", body)
         print("가사 채점을 올렸습니다.")
 
+    disp_left = make_display(a.song_id, lyr, need_disp, a.redo, a.yes, api) if any(need_disp.values()) else []
+
     c = {x["song_id"]: x for x in api("GET", "/api/admin/candidates")["candidates"]}[a.song_id]
     left = [n for k, n in (("sound", "소리 벡터"), ("lyrics", "가사 채점"), ("highlight", "하이라이트")) if not c[k]]
     print("남은 것: " + (", ".join(left) + " → 관리자 '곡' 탭에서 입력" if left else "없음 → 관리자 '곡' 탭에서 '지도에 넣기'"))
+    if disp_left:
+        print(f"태그 · 해설 중 못 올린 것: {', '.join(disp_left)} → 같은 명령을 다시 실행하면 실패한 단계부터 이어집니다"
+              "(지도에 넣는 데는 필요 없음. 없으면 곡 정보에 태그 · 해설이 비어 보임).")
+    print("태그 · 해설은 '지도에 넣기' 뒤 지도 탭에서 계산하고 공개 탭에서 공개할 때 사이트에 같이 나갑니다."
+          " 이미 공개된 곡의 태그 · 해설만 바꾼 경우에는 '공개' 탭의 '사이트 반영 대기'에서 '사이트에 반영'을 누릅니다.")
 
 
 if __name__ == "__main__":
