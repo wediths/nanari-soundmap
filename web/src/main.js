@@ -30,14 +30,16 @@ const WHITE = new THREE.Color('#ffffff')
 const moodColor = (k) => (isLight() ? MOOD_L[k] : MOOD[k][1])
 const songHex = (i) => (isLight() ? MOOD_L[SONGS[i].cl] : SONGS[i][THEME[theme].song])
 /* 시즌 스킨: 12월 1~31일(한국 시간)에는 '눈 내리는 밤'(밤 테마에서만). 메뉴에서 끌 수 있고 끈 것은 그 해만 기억.
-   시험: 주소에 ?skin=winter(기간 밖에서도 켬) · ?skin=off(기간 안에서도 없음) */
+   12월 17~25일에는 꼬마전구 줄 · 봉우리 별을 더함(눈 내리는 밤을 끄면 함께 꺼짐).
+   시험: 주소에 ?skin=winter(기간 밖에서도 켬) · ?skin=christmas(크리스마스 장식까지) · ?skin=off(기간 안에서도 없음) */
 const KST = new Date(Date.now() + 9 * 3600e3)
 const SKIN = (() => {
   const q = new URLSearchParams(location.search).get('skin')
-  if (q === 'winter') return 'winter'
+  if (q === 'winter' || q === 'christmas') return 'winter'
   if (q === 'off') return ''
   return KST.getUTCMonth() === 11 ? 'winter' : ''
 })()
+const XMAS = new URLSearchParams(location.search).get('skin') === 'christmas' || (SKIN === 'winter' && KST.getUTCMonth() === 11 && KST.getUTCDate() >= 17 && KST.getUTCDate() <= 25)
 const WINTER = { bg: '#0a1124' }
 const SKIN_KEY = 'sm-skin-off-' + KST.getUTCFullYear()
 let skinOff = (() => { try { return localStorage.getItem(SKIN_KEY) === '1' } catch (e) { return false } })()
@@ -315,6 +317,67 @@ void main() {
   pts.visible = false
   scene.add(pts)
   return pts
+})()
+
+/* ── 크리스마스(12월 17~25일, 눈 내리는 밤 위에): 능선 몇 줄을 따라 꼬마전구 + 가장 높은 봉우리 위 별 ── */
+const xmas = (() => {
+  const grp = new THREE.Group()
+  const bp = [], bs = []
+  let top = { y: -1, x: 0, z: 0 }
+  for (let r = 0; r < ROWS; r++) {
+    const z = -ZR + (2 * ZR * r) / (ROWS - 1)
+    for (let c = 0; c < COLS; c++) {
+      const x = -XR + (2 * XR * c) / (COLS - 1)
+      const edge = Math.min(1, (1 - Math.abs(x) / XR) * 6) * Math.min(1, (1 - Math.abs(z) / ZR) * 6)
+      const y = heightOf(grid[r][c][0], grid[r][c][1]) * edge
+      if (y > top.y) top = { y, x, z }
+      if (r % 11 !== 5 || c % 2 !== 0 || z < -ZR * 0.82 || z > ZR * 0.6) continue  /* 앞쪽 평평한 곳은 뺌 */
+      const tn = Math.min(1, y / (H * 0.9))
+      if (tn < 0.06) continue
+      bp.push(x, y + 0.035, z); bs.push(Math.random(), tn)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bp), 3))
+  g.setAttribute('aSeed', new THREE.BufferAttribute(new Float32Array(bs), 2))
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uIdle: U.uIdle, uPx: { value: Math.min(devicePixelRatio, 2) } },
+    vertexShader: /* glsl */ `uniform float uTime; uniform float uIdle; uniform float uPx; attribute vec2 aSeed; varying float vB; varying vec3 vC;
+void main() {
+  vec3 p = position;
+  p.y += uIdle * 0.06 * aSeed.y * sin(p.x * 1.1 + uTime * 0.9 + p.z * 0.35);
+  float flow = pow(0.5 + 0.5 * sin(p.x * 0.9 + p.z * 0.4 - uTime * 1.3 * uIdle), 3.0);
+  vB = (0.55 + 0.9 * flow) * smoothstep(0.06, 0.22, aSeed.y);
+  vC = mix(vec3(1.0, 0.78, 0.42), vec3(1.0, 0.93, 0.8), step(0.5, aSeed.x));
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_PointSize = (6.0 + 6.0 * flow) * 16.0 / -mv.z * uPx;
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: /* glsl */ `varying float vB; varying vec3 vC;
+void main() { float d = length(gl_PointCoord - 0.5); float a = (smoothstep(0.5, 0.0, d) * 0.55 + smoothstep(0.16, 0.04, d)) * vB; gl_FragColor = vec4(vC * a, 1.0); }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  })
+  const bulbs = new THREE.Points(g, m); bulbs.frustumCulled = false; grp.add(bulbs)
+  /* 별: 캔버스에 그린 다섯 꼭짓점 별 + 빛 번짐 */
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256
+  const x2 = cv.getContext('2d')
+  const gl = x2.createRadialGradient(128, 128, 0, 128, 128, 128)
+  gl.addColorStop(0, 'rgba(255,220,150,0.55)'); gl.addColorStop(0.3, 'rgba(255,200,120,0.18)'); gl.addColorStop(1, 'rgba(255,200,120,0)')
+  x2.fillStyle = gl; x2.fillRect(0, 0, 256, 256)
+  x2.beginPath()
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? 19 : 46; x2.lineTo(128 + Math.cos(a) * rr, 128 + Math.sin(a) * rr) }
+  x2.closePath(); x2.fillStyle = '#ffe3a6'; x2.shadowColor = 'rgba(255,214,140,1)'; x2.shadowBlur = 18; x2.fill()
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace
+  const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: false }))
+  star.position.set(top.x, top.y + 1.35, top.z); star.scale.setScalar(0.11)
+  grp.add(star)
+  const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(top.x, top.y + 0.1, top.z), new THREE.Vector3(top.x, top.y + 1.05, top.z)]),
+    new THREE.LineBasicMaterial({ color: 0xffd79a, transparent: true, opacity: 0.35, toneMapped: false }))
+  grp.add(beam)
+  grp.userData.star = star
+  grp.visible = false
+  scene.add(grp)
+  return grp
 })()
 
 /* ── 곡 표시: 봉우리 위에 선 핀(가는 기둥 + 빛나는 점) ── */
@@ -1405,6 +1468,7 @@ function frame() {
     if (Math.abs(shift.x) < 1e-3 && Math.abs(shift.y) < 1e-3 && !wx && !wy) { shift.x = shift.y = 0; camera.clearViewOffset() } else camera.setViewOffset(w, h, shift.x * w, shift.y * h, w, h)
   }
   const t = (U.uTime.value += dt)
+  if (xmas.visible && !REDUCED) { const st = xmas.userData.star; st.scale.setScalar(0.11 + 0.008 * Math.sin(t * 1.6)); st.material.rotation = Math.sin(t * 0.4) * 0.08 }
   if (tween) {
     const k = Math.min(1, (performance.now() - tween.s) / tween.d)
     const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2
@@ -1550,6 +1614,7 @@ function applyTheme() {
   scene.fog.color.copy(BG)
   U.uSkin.value = W ? 1 : 0
   snow.visible = W && !REDUCED
+  xmas.visible = W && XMAS
   U.uGlowCol.value.set(T.glow)
   lineGeos.forEach(({ g, dark, light, winter }) => { g.attributes.color.array.set(isLight() ? light : W ? winter : dark); g.attributes.color.needsUpdate = true })
   SONGS.forEach((s, i) => songCol[i].set(songHex(i)))
