@@ -12,12 +12,17 @@
   POST /api/admin/publish-tags         공개 중인 판에 태그만 바꿔 넣은 새 판을 만들고 바로 공개(세션만)
   GET  /api/admin/pending              반영 대기: 하이라이트 · 태그가 공개 중인 판과 다른 곡
   POST /api/admin/publish-pending      반영 대기를 한 판으로 같이 반영하고 바로 공개(세션만)
+
+공개 (로그인 없이 읽기, 2026-12-07 — 다른 서비스 화면용):
+  GET  /api/song-tags                  지도 곡마다 태그 긴 · 짧은 버전과 가사 해설
+  GET  /api/song-tags?ids=248,249      고른 곡만
+  값은 공개 판이 아니라 저장된 최신 값(sm.song_tags · sm.song_descs)이다. 태그를 고친 뒤 '반영'을 누르기 전이라도 여기엔 새 값이 나온다.
 """
 from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
@@ -25,6 +30,7 @@ from server.app import Actor, need_actor, need_session, sha256, tx
 from server.materials import song_descs, song_tags
 
 router = APIRouter(prefix="/api/admin")
+public_router = APIRouter()
 MAX_TAG = 20        # 태그 하나 글자 수 상한(지금 긴 버전 최대 13)
 
 
@@ -38,6 +44,25 @@ class TagsIn(BaseModel):
     short: TagSet
     model: str = Field(min_length=1, max_length=200)
 
+
+
+@public_router.get("/api/song-tags")
+def public_song_tags(response: Response, ids: str | None = Query(default=None, max_length=2000)):
+    want = None
+    if ids:
+        try:
+            want = sorted({int(x) for x in ids.split(",") if x.strip()})
+        except ValueError:
+            raise HTTPException(422, "ids 는 곡 번호를 쉼표로 이은 값입니다 (예: 248,249)")
+        if len(want) > 500:
+            raise HTTPException(422, "ids 는 한 번에 500곡까지입니다")
+    with tx() as c:
+        rows = c.execute("""SELECT m.song_id, t.tags_full, t.tags_short, d.lyric_desc
+                            FROM sm.map_songs m JOIN sm.song_tags t USING (song_id) LEFT JOIN sm.song_descs d USING (song_id)
+                            WHERE m.included AND (%s::int[] IS NULL OR m.song_id = ANY(%s::int[])) ORDER BY m.song_id""",
+                         (want, want)).fetchall()
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=600"
+    return {"songs": [{"song_id": r["song_id"], "tags": r["tags_full"], "tags_short": r["tags_short"], "lyric_desc": r["lyric_desc"]} for r in rows]}
 
 
 @router.get("/tags")

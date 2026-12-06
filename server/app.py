@@ -354,4 +354,5 @@ app.include_router(newsongs.router)  # 이용 기록 받기 · 통계 (2026-12-0
 app.include_router(lyrics_v2.router)  # 새 가사 분석 올리기 (2026-12-05)
 app.include_router(pair_sets.router)  # 묶기 · 떼기 목록 저장 · 불러오기 (2026-12-05)
 app.include_router(song_tags.router)  # 곡 패널 태그 (2026-12-05)
+app.include_router(song_tags.public_router)  # 공개: 곡 태그 긴 · 짧은 버전 · 가사 해설 (2026-12-07)
 app.include_router(song_detail.router)  # 곡 상세 (2026-12-05)
