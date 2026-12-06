@@ -798,7 +798,8 @@ async function loadPend(){const box=$('#pendBox');
   const H=Object.fromEntries(r.highlights.map(x=>[x.song_id,x])),T=Object.fromEntries(r.tags.map(x=>[x.song_id,x])),D=Object.fromEntries((r.descs||[]).map(x=>[x.song_id,x]));
   const rows=ids.map(id=>`<tr><td><span class="click" data-open-tab="${id}">${esc(title(id))}</span></td>
     <td>${H[id]?`<span class="mut">${hlTxt(H[id].before)}</span> → ${hlTxt(H[id].after)}`:''}</td>
-    <td>${T[id]?`<span class="mut">${tj(T[id].before)||'(없음)'}</span> → ${tj(T[id].after)}`:''}</td>
+    <td>${T[id]?(tj(T[id].before)!==tj(T[id].after)?`<span class="mut">${tj(T[id].before)||'(없음)'}</span> → ${tj(T[id].after)}`
+      :`<span class="mut">짧은 버전 ${tj(T[id].before_short)||'(없음)'}</span> → ${tj(T[id].after_short)}`):''}</td>
     <td>${D[id]?`<span title="${esc(D[id].after)}">${D[id].before?'바뀜':'새로 생김'}</span>`:''}</td></tr>`);
   const more=rows.length>8;
   box.innerHTML=`<p class="small" style="margin:0 0 6px">하이라이트 ${r.highlights.length}곡 · 태그 ${r.tags.length}곡 · 가사 해설 ${(r.descs||[]).length}곡이 저장됐지만 사이트에 아직 나가지 않았습니다. 곡 이름을 누르면 곡 상세로 갑니다.</p>
@@ -997,7 +998,7 @@ async function openSong(id,keep){
    </div>
    <div class="card"><h2>태그 · 가사 해설 ${L&&(L.pending.tags||L.pending.desc)?'<span class="chip pend">사이트 반영 대기</span>':''}</h2>
     ${t?`<div class="mut small">긴 버전 (곡 정보 화면)</div><div class="sd-tags">${tj(t.tags_full)}</div><p class="small" style="margin:0 0 10px">${esc(t.reason_full)}</p>
-     <div class="mut small">짧은 버전 (저장만)</div><div>${tj(t.tags_short)}</div><p class="small mut" style="margin:2px 0 0">${esc(t.reason_short)}</p>
+     <div class="mut small">짧은 버전 (나날이 곡 상세용, /api/song-tags)</div><div>${tj(t.tags_short)}</div><p class="small mut" style="margin:2px 0 0">${esc(t.reason_short)}</p>
      ${L&&L.pending.tags?`<p class="small" style="margin:8px 0 0">사이트에는 지금 <b>${tj(L.tags)||'(없음)'}</b> 로 보입니다.</p>`:''}
      <p class="hint" style="margin:8px 0 0">${esc(t.model)} · ${ago(t.uploaded_at)}. 고치려면 맥에서 다시 만들어 <code>upload_tags.py --only ${id}</code>로 올립니다.</p>`
      :`<p class="mut">새 태그가 없습니다. 다음 지도 계산 때 이 곡의 태그는 비어 나갑니다.</p>${L&&L.tags.length?`<p class="small">사이트에는 지금 <b>${tj(L.tags)}</b> 로 보입니다.</p>`:''}`}

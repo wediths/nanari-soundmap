@@ -16,7 +16,8 @@
 공개 (로그인 없이 읽기, 2026-12-07 — 다른 서비스 화면용):
   GET  /api/song-tags                  지도 곡마다 태그 긴 · 짧은 버전과 가사 해설
   GET  /api/song-tags?ids=248,249      고른 곡만
-  값은 공개 판이 아니라 저장된 최신 값(sm.song_tags · sm.song_descs)이다. 태그를 고친 뒤 '반영'을 누르기 전이라도 여기엔 새 값이 나온다.
+  값은 공개 중인 판(/api/map 과 같은 판)에서 읽는다(2026-12-07 바꿈). 태그 · 해설을 고쳐 올려도 관리자 '공개' 탭에서
+  '사이트에 반영'을 누르기 전에는 여기에 나오지 않는다. 지도에 들어가기 전인 새 곡도 나오지 않는다.
 """
 from __future__ import annotations
 
@@ -27,7 +28,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from server.app import Actor, need_actor, need_session, sha256, tx
-from server.materials import song_descs, song_tags
+from server.materials import song_descs, song_tags, song_tags_short
 
 router = APIRouter(prefix="/api/admin")
 public_router = APIRouter()
@@ -57,12 +58,15 @@ def public_song_tags(response: Response, ids: str | None = Query(default=None, m
         if len(want) > 500:
             raise HTTPException(422, "ids 는 한 번에 500곡까지입니다")
     with tx() as c:
-        rows = c.execute("""SELECT m.song_id, t.tags_full, t.tags_short, d.lyric_desc
-                            FROM sm.map_songs m JOIN sm.song_tags t USING (song_id) LEFT JOIN sm.song_descs d USING (song_id)
-                            WHERE m.included AND (%s::int[] IS NULL OR m.song_id = ANY(%s::int[])) ORDER BY m.song_id""",
-                         (want, want)).fetchall()
+        cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
+        if not cur:
+            raise HTTPException(404, "아직 공개한 버전이 없습니다.")
+        d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (cur["snapshot_id"],)).fetchone()["data"]
+    w = set(want) if want is not None else None
+    rows = sorted((s for s in d["songs"] if s.get("tags") and (w is None or s["id"] in w)), key=lambda s: s["id"])
     response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=600"
-    return {"songs": [{"song_id": r["song_id"], "tags": r["tags_full"], "tags_short": r["tags_short"], "lyric_desc": r["lyric_desc"]} for r in rows]}
+    return {"version": d["version"].get("label"),
+            "songs": [{"song_id": s["id"], "tags": s["tags"], "tags_short": s.get("tags_short"), "lyric_desc": s.get("lyric_desc")} for s in rows]}
 
 
 @router.get("/tags")
@@ -131,15 +135,27 @@ def put_desc(sid: int, body: DescIn, a: Actor = Depends(need_actor)):
 # 하이라이트만 반영(admin.publish-highlights)과 같은 방식: 공개 중인 판을 복사해 태그만 바꾸고 새 판으로 공개.
 # 좌표 · 무드 · 비슷한 곡은 그대로. 새 태그가 있는 곡만 바꾼다(없는 곡은 공개 중인 태그를 그대로 둠).
 
-def _diff(c):
+def _diff(c, d=None):
     cur = c.execute("SELECT snapshot_id FROM sm.publish_log ORDER BY id DESC LIMIT 1").fetchone()
     if not cur:
         raise HTTPException(404, "아직 공개한 버전이 없습니다.")
     sid = cur["snapshot_id"]
-    d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()["data"]
+    if d is None:
+        d = c.execute("SELECT data FROM sm.snapshots WHERE id = %s", (sid,)).fetchone()["data"]
     tg = song_tags(c)
-    changed = [s for s in d["songs"] if s["id"] in tg and s.get("tags") != tg[s["id"]]]
+    sh = song_tags_short(c)
+    changed = [s for s in d["songs"] if s["id"] in tg and (s.get("tags") != tg[s["id"]] or s.get("tags_short") != sh.get(s["id"]))]
+    for s in changed:          # 반영할 때 같이 넣도록 짧은 버전을 붙여 둠(공개 판 사본에는 반영 때만 씀)
+        s["_short"] = sh.get(s["id"])
     return sid, d, tg, changed
+
+
+def _put_short(s):
+    v = s.pop("_short", None)
+    if v:
+        s["tags_short"] = v
+    else:
+        s.pop("tags_short", None)
 
 
 def _desc_diff(c, d):
@@ -152,7 +168,8 @@ def _desc_diff(c, d):
 def tags_pending(a: Actor = Depends(need_actor)):
     with tx() as c:
         sid, d, tg, changed = _diff(c)
-    return {"live_id": sid, "changed": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]]} for s in changed],
+    return {"live_id": sid, "changed": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]],
+                                         "before_short": s.get("tags_short") or [], "after_short": s.get("_short") or []} for s in changed],
             "no_tags": [{"song_id": s["id"], "title": s["title"]} for s in d["songs"] if s["id"] not in tg]}
 
 
@@ -167,6 +184,7 @@ def tags_apply(a: Actor = Depends(need_session)):
             return {"ok": True, "unchanged": True, "live_id": sid}
         for s in changed:
             s["tags"] = tg[s["id"]]
+            _put_short(s)
         for s in dch:
             s["lyric_desc"] = ds[s["id"]]
         d["version"]["source"] = f"{d['version'].get('source', '')} · 버전 {sid}에 태그 {len(changed)}곡 · 해설 {len(dch)}곡 반영"
@@ -198,7 +216,8 @@ def pending(a: Actor = Depends(need_actor)):
     cur = {s["id"]: s for s in d["songs"]}
     return {"live_id": sid,
             "highlights": [{"song_id": s["id"], "title": s["title"], "before": cur[s["id"]].get("highlight"), "after": hl[s["id"]]} for s in hch],
-            "tags": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]]} for s in tch],
+            "tags": [{"song_id": s["id"], "title": s["title"], "before": s.get("tags") or [], "after": tg[s["id"]],
+                      "before_short": s.get("tags_short") or [], "after_short": s.get("_short") or []} for s in tch],
             "descs": [{"song_id": s["id"], "title": s["title"], "before": s.get("lyric_desc") or "", "after": ds[s["id"]]} for s in dch]}
 
 
@@ -209,8 +228,7 @@ def pending_apply(a: Actor = Depends(need_session)):
     with tx() as c:
         c.execute("LOCK TABLE sm.publish_log IN SHARE ROW EXCLUSIVE MODE")
         sid, d, hl, hch = _hl_diff(c)
-        tg = song_tags(c)
-        tch = [s for s in d["songs"] if s["id"] in tg and s.get("tags") != tg[s["id"]]]
+        _, _, tg, tch = _diff(c, d)
         ds, dch = _desc_diff(c, d)
         if not hch and not tch and not dch:
             return {"ok": True, "unchanged": True, "live_id": sid}
@@ -218,6 +236,7 @@ def pending_apply(a: Actor = Depends(need_session)):
             s["highlight"] = hl[s["id"]]
         for s in tch:
             s["tags"] = tg[s["id"]]
+            _put_short(s)
         for s in dch:
             s["lyric_desc"] = ds[s["id"]]
         parts = [f"하이라이트 {len(hch)}곡"] * bool(hch) + [f"태그 {len(tch)}곡"] * bool(tch) + [f"해설 {len(dch)}곡"] * bool(dch)

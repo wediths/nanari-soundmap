@@ -58,6 +58,9 @@ def check(d: dict) -> list[str]:
         h = s.get("highlight")
         if h is not None and (h.get("type") not in ("mv", "audio") or not h.get("video") or not isinstance(h.get("start"), int)):
             e.append(f"{k}: highlight 가 이상합니다.")
+        ts = s.get("tags_short")
+        if ts is not None and not (isinstance(ts, list) and 1 <= len(ts) <= 3 and all(isinstance(x, str) and 0 < len(x) <= 20 for x in ts)):
+            e.append(f"{k}: tags_short 는 1~20자 글 1~3개")
         ld = s.get("lyric_desc")
         if ld is not None and not (isinstance(ld, str) and 0 < len(ld.strip()) <= 300):
             e.append(f"{k}: lyric_desc 는 1~300자 글")
@@ -75,6 +78,7 @@ PUBLIC_SCHEMA = "soundmap.map/1"
 PUBLIC_CLUSTER = ("id", "name", "color", "color_dark", "n")
 PUBLIC_SONG = ("id", "title", "album", "year", "kind", "cluster", "mix", "size", "p2", "near", "tags", "highlight", "links")
 PUBLIC_SONG_OPT = ("lyric_desc",)   # 있는 곡만 내보냄(가사 해설, 2026-12-05)
+# songs[].tags_short(2026-12-07)는 판에만 있고 여기엔 없음: 지도 화면이 안 쓰므로 /api/song-tags 로만 내보낸다
 
 
 def public_view(d: dict) -> dict:

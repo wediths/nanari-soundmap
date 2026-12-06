@@ -42,10 +42,10 @@ def detail(sid: int, a: Actor = Depends(need_actor)):
                 hl_live = {"type": hl["type"], "video": hl["video"], "start": hl["start_s"], "end": hl["end_s"]} if hl else None
                 live = {"snapshot_id": cur["snapshot_id"], "label": d["version"].get("label"),
                         "cluster": s["cluster"], "mix": s.get("mix"), "edge": s.get("edge"), "energy": s.get("energy"), "size": s.get("size"),
-                        "near": s.get("near") or [], "tags": s.get("tags") or [], "lyric_desc": s.get("lyric_desc") or "", "highlight": s.get("highlight"),
+                        "near": s.get("near") or [], "tags": s.get("tags") or [], "tags_short": s.get("tags_short") or [], "lyric_desc": s.get("lyric_desc") or "", "highlight": s.get("highlight"),
                         "near_of": [x["id"] for x in d["songs"] if sid in (x.get("near") or [])],
                         "pending": {"highlight": hl_live is not None and s.get("highlight") != hl_live,
-                                    "tags": tg is not None and (s.get("tags") or []) != tg["tags_full"],
+                                    "tags": tg is not None and ((s.get("tags") or []) != tg["tags_full"] or s.get("tags_short") != tg["tags_short"]),
                                     "desc": ds is not None and s.get("lyric_desc") != ds["lyric_desc"]},
                         "clusters": cl}
             else:

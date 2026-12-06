@@ -95,6 +95,12 @@ def song_tags(c) -> dict[int, list[str]]:
     return dict(c.cursor(row_factory=tuple_row).execute("SELECT song_id, tags_full FROM sm.song_tags").fetchall())
 
 
+def song_tags_short(c) -> dict[int, list[str]]:
+    """곡 id → 태그 짧은 버전(2026-12-07). 공개 판 songs[].tags_short 로 들어가 /api/song-tags 가 내보낸다(/api/map 에는 안 나감)."""
+    from psycopg.rows import tuple_row
+    return dict(c.cursor(row_factory=tuple_row).execute("SELECT song_id, tags_short FROM sm.song_tags").fetchall())
+
+
 def song_descs(c) -> dict[int, str]:
     """곡 id → 가사 해설(sm.song_descs). 지도 계산과 태그 · 해설만 반영에서 같이 쓴다."""
     from psycopg.rows import tuple_row

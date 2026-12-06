@@ -17,7 +17,7 @@ from scipy.optimize import linear_sum_assignment
 
 from . import engine as E
 from . import simdb
-from .materials import first_setlist_source, load, song_descs, song_tags
+from .materials import first_setlist_source, load, song_descs, song_tags, song_tags_short
 from .snapshot import SCHEMA, check as check_snapshot
 
 LETTERS = "ABCDEFGHIJKL"
@@ -190,6 +190,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
     tg = song_tags(c)
     tags = {s: tg.get(s, []) for s in ids}
     descs = song_descs(c)   # 가사 해설: 없는 곡은 칸을 뺌
+    shorts = song_tags_short(c)   # 태그 짧은 버전: 판에만 두고 /api/map 에는 안 내보냄(/api/song-tags 용)
     kind = dict(c.execute("SELECT song_id, kind FROM sm.map_songs").fetchall())
     hl = {r[0]: {"type": r[1], "video": r[2], "start": r[3], "end": r[4]}
           for r in c.execute("SELECT song_id, type, video, start_s, end_s FROM sm.highlights")}
@@ -217,6 +218,7 @@ def build(c, setting: dict, base: dict | None, run_label: str):
             "near": [ids[j] for j in nb[i][:N_NEAR]], "edge": bool(edge[i]),
             "tags": tags[s], "highlight": hl.get(s), "links": b.get("links") or {},
             **({"lyric_desc": descs[s]} if s in descs else {}),
+            **({"tags_short": shorts[s]} if s in shorts else {}),
         })
     bcl = {x["id"]: x for x in base["clusters"]} if base else {}
     n = {x: 0 for x in l2.values()}
@@ -264,7 +266,7 @@ def diff(new: dict, base: dict | None, kept: dict, keep_coords: bool) -> dict:
     mv = [float(np.abs(np.array(N[s]["p"]) - np.array(B[s]["p"])).max()) for s in common]
     out["move_mean"] = round(float(np.mean(mv)), 3) if mv else None
     out["move_max"] = round(float(np.max(mv)), 3) if mv else None
-    for k in ("energy", "size", "tags", "lyric_desc", "highlight"):
+    for k in ("energy", "size", "tags", "tags_short", "lyric_desc", "highlight"):
         out[f"{k}_changed"] = [s for s in common if B[s].get(k) != N[s].get(k)]
     out["mix_changed"] = [s for s in common if (B[s]["mix"] or {}).get("with") != (N[s]["mix"] or {}).get("with")
                           or abs((B[s]["mix"] or {}).get("ratio", 0) - (N[s]["mix"] or {}).get("ratio", 0)) > 0.0005]
